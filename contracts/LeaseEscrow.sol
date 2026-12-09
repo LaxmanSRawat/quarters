@@ -81,6 +81,8 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     event Funded(address indexed tenant, uint256 index, uint256 amount);
     /// @notice The last share arrived and the lease is now Active (US-08).
     event LeaseActivated(uint256 depositTotal);
+    /// @notice A paid tenant took their deposit back from a cancelled lease (US-25, US-09).
+    event Refunded(address indexed tenant, uint256 index, uint256 amount);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -105,6 +107,7 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     error SlotNotOpen(uint256 index);
     error FundingClosed();
     error AlreadyPaid();
+    error NothingToRefund();
     error TransfersDisabled();
 
     // ───────────────────────────── Modifiers ─────────────────────────────
@@ -237,11 +240,28 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     // ───────────────────────────── Backing out before full funding ─────────────────────────────
 
     /// @notice Cancel a lease that isn't fully funded yet (US-25).
-    /// @dev Only flips the state. Paid tenants pull their refunds with withdrawRefund()
-    ///      (sprint 2), so one bad tenant address can't block the cancel.
+    /// @dev Only flips the state. Paid tenants pull their refunds with withdrawRefund(),
+    ///      so one bad tenant address can't block the cancel.
     function cancelLease() external onlyLandlord inState(LeaseState.Funding) {
         state = LeaseState.Cancelled;
         emit LeaseCancelled(fundedAmount);
+    }
+
+    /// @notice Take back 100% of your deposit from a cancelled lease (US-25). Your share
+    ///         tokens are burned. Each paid tenant calls this once.
+    function withdrawRefund() external nonReentrant {
+        if (state != LeaseState.Cancelled) revert WrongState(state);
+        uint256 slot = _slotPlusOne[msg.sender];
+        if (slot == 0 || !_paid[slot - 1]) revert NothingToRefund();
+        uint256 index = slot - 1;
+
+        uint256 amount = _shares[index];
+        _paid[index] = false;
+        fundedAmount -= amount;
+        _burn(msg.sender, amount / CENT);
+        emit Refunded(msg.sender, index, amount);
+
+        IERC20(address(stablecoin)).safeTransfer(msg.sender, amount);
     }
 
     /// @notice Leave the lease before it is fully funded (US-26). If you paid, you get 100%
