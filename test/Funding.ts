@@ -11,8 +11,9 @@ const usd = (amount: string) => parseUnits(amount, 6);
 const DAY = 86_400n;
 const CENT = 10_000n;
 const FUNDING = 0n;
+const ACTIVE = 1n;
 
-describe("Funding (US-06, US-07)", () => {
+describe("Funding (US-06, US-07, US-08)", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any, newcomer: any;
@@ -25,7 +26,7 @@ describe("Funding (US-06, US-07)", () => {
     usdc = await ethers.deployContract("MockUSDC");
     factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]);
     for (const who of [t1, t2, t3, stranger, newcomer, landlord, arbitrator]) {
-      await (await usdc.faucet(who.address, usd("5000"))).wait();
+      await (await usdc.faucet(who.address, usd("10000"))).wait();
     }
   });
 
@@ -188,10 +189,62 @@ describe("Funding (US-06, US-07)", () => {
     assert.deepEqual([...paid], [false, true, false]);
   });
 
-  it("US-07: the lease stays in Funding until activation (T3)", async () => {
+  // ───────── US-08: activation ─────────
+
+  it("US-08: the lease stays in Funding until the last share arrives, then activates", async () => {
     const lease = await createLease();
-    await pay(lease, t1);
+    const r1 = await pay(lease, t1);
+    const r2 = await pay(lease, t2);
     assert.equal(await lease.state(), FUNDING);
+    assert.equal(eventsNamed(lease, r1, "LeaseActivated").length, 0);
+    assert.equal(eventsNamed(lease, r2, "LeaseActivated").length, 0);
+
+    const r3 = await pay(lease, t3);
+    assert.equal(await lease.state(), ACTIVE);
+    const [ev] = eventsNamed(lease, r3, "LeaseActivated");
+    assert.equal(ev.args.depositTotal, usd("1500"));
+    assert.equal(eventsNamed(lease, r3, "Funded").length, 1); // the last payment is still recorded
+    assert.equal((await lease.termsFor(t1.address)).state, ACTIVE);
+
+    assert.equal(await lease.fundedAmount(), usd("1500"));
+    assert.equal(await lease.totalSupply(), 150_000n);
+    await assertInvariant(lease);
+  });
+
+  it("US-08: an uneven split activates on the exact total", async () => {
+    const lease = await createLease([usd("333.34"), usd("333.33"), usd("333.33")], usd("1000"));
+    for (const who of [t3, t1, t2]) await pay(lease, who); // order doesn't matter
+    assert.equal(await lease.state(), ACTIVE);
+    await assertInvariant(lease);
+  });
+
+  it("US-08: once Active, nobody can pay, walk away, cancel, refill or change the report", async () => {
+    const lease = await createLease();
+    for (const who of [t1, t2, t3]) await pay(lease, who);
+
+    await (await usdc.connect(t1).approve(await lease.getAddress(), usd("600"))).wait();
+    await assert.rejects(lease.connect(t1).fund(), /WrongState/);
+    await assert.rejects(lease.connect(t2).walkAway(), /WrongState/);
+    await assert.rejects(lease.connect(landlord).cancelLease(), /WrongState/);
+    await assert.rejects(lease.connect(landlord).fillSlot(0, newcomer.address), /WrongState/);
+    await assert.rejects(lease.connect(landlord).setMoveInReport(sha256(toUtf8Bytes("v2")), ""), /ReportLocked/);
+    await assertInvariant(lease);
+  });
+
+  it("US-08: a refilled slot must be paid before the lease activates", async () => {
+    const lease = await createLease();
+    await pay(lease, t2);
+    await (await lease.connect(t2).walkAway()).wait();
+    await pay(lease, t1);
+    await pay(lease, t3);
+    assert.equal(await lease.state(), FUNDING); // slot 1 is open and unpaid
+
+    await (await lease.connect(landlord).fillSlot(1, newcomer.address)).wait();
+    assert.equal(await lease.state(), FUNDING);
+    await pay(lease, newcomer);
+    assert.equal(await lease.state(), ACTIVE);
+    assert.equal(await lease.balanceOf(t2.address), 0n);
+    await assertInvariant(lease);
   });
 
   // ───────── US-05 carry-over: the report locks at the first deposit ─────────

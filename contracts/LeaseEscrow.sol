@@ -79,6 +79,8 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     event SlotFilled(uint256 index, address indexed newTenant);
     /// @notice A tenant paid their share and received share tokens (US-06, US-07).
     event Funded(address indexed tenant, uint256 index, uint256 amount);
+    /// @notice The last share arrived and the lease is now Active (US-08).
+    event LeaseActivated(uint256 depositTotal);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -205,8 +207,10 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
 
     /// @notice Pay your share into the lease and receive share tokens: one token unit per
     ///         cent paid. Approve this contract on the stablecoin for your share first.
+    ///         The payment that completes the deposit activates the lease (US-08).
     /// @dev Pulls exactly the slot's share; a short allowance or balance reverts in the coin.
     ///      Effects happen before the transfer (checks → effects → interactions).
+    ///      An open slot is always unpaid, so the total can't be reached while one exists.
     function fund() external nonReentrant inState(LeaseState.Funding) {
         if (block.timestamp >= fundingDeadline) revert FundingClosed();
         uint256 slot = _slotPlusOne[msg.sender];
@@ -220,6 +224,12 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
         reportLocked = true;
         _mint(msg.sender, amount / CENT);
         emit Funded(msg.sender, index, amount);
+
+        // US-08: the last share activates the lease.
+        if (fundedAmount == depositTotal) {
+            state = LeaseState.Active;
+            emit LeaseActivated(depositTotal);
+        }
 
         IERC20(address(stablecoin)).safeTransferFrom(msg.sender, address(this), amount);
     }
