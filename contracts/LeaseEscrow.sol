@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {LeaseState, LeaseParams} from "./LeaseTypes.sol";
+
+/// @title LeaseEscrow
+/// @notice Holds one apartment's security deposit and enforces its terms.
+/// @dev The constructor validates every lease-setup rule (US-01, US-02, US-03), so any
+///      escrow enforces them no matter who deploys it. Use leases registered by the
+///      LeaseFactory; `factory` records the deployer so the UI can check that.
+contract LeaseEscrow {
+    // ───────────────────────────── Constants ─────────────────────────────
+
+    /// @notice Stablecoin decimals this contract supports (USDC-style).
+    uint8 public constant STABLECOIN_DECIMALS = 6;
+    /// @notice One cent in stablecoin base units. Every amount must be a multiple of it.
+    uint256 public constant CENT = 10_000;
+    /// @notice Most tenants one lease can have.
+    uint256 public constant MAX_TENANTS = 5;
+    /// @notice How long the landlord has to file damage claims during a roommate swap.
+    uint64 public constant SWAP_CLAIM_WINDOW = 3 days;
+    /// @notice How long the landlord has after move-out to file itemized deductions.
+    // LAW: NY GOL § 7-108 (HSTPA 2019): itemized statement and refund within 14 days.
+    uint64 public constant DEDUCTION_WINDOW = 14 days;
+
+    // ───────────────────────────── Lease terms ─────────────────────────────
+
+    address public immutable factory;
+    uint256 public immutable leaseId;
+    address public immutable landlord;
+    address public immutable arbitrator;
+    IERC20Metadata public immutable stablecoin;
+    uint256 public immutable monthlyRent;
+    uint256 public immutable depositTotal;
+    uint64 public immutable fundingDeadline;
+    uint64 public immutable leaseEnd;
+
+    LeaseState public state;
+    /// @notice Amount deposited so far. Stays 0 until funding (US-06) exists.
+    uint256 public fundedAmount;
+    bytes32 public moveInReportHash;
+    string public moveInReportURI;
+
+    /// @dev Slot i holds a tenant and the share fixed for that slot. A slot's share never
+    ///      changes; its tenant can be replaced only after a walk-away (US-26).
+    address[] internal _tenants;
+    uint256[] internal _shares;
+    /// @dev tenant => slot index + 1 (0 = not a tenant).
+    mapping(address => uint256) internal _slotPlusOne;
+
+    // ───────────────────────────── Errors ─────────────────────────────
+
+    error ZeroAddress();
+    error UnsupportedStablecoin(uint8 decimals);
+    error ZeroAmount();
+    error NotWholeCents(uint256 amount);
+    error BadTenantList();
+    error InvalidTenant(address tenant);
+    error SharesMismatch(uint256 sumOfShares, uint256 depositTotal);
+    error DepositExceedsRent(uint256 depositTotal, uint256 monthlyRent);
+    error InvalidArbitrator(address arbitrator);
+    error BadDates();
+
+    // ───────────────────────────── Setup ─────────────────────────────
+
+    /// @param leaseId_ ID assigned by the factory (later also the share-token ID).
+    /// @param landlord_ The lease creator; the factory passes its caller.
+    /// @param stablecoin_ Deposit currency; must have 6 decimals.
+    /// @param p Lease terms; see LeaseParams.
+    constructor(uint256 leaseId_, address landlord_, address stablecoin_, LeaseParams memory p) {
+        if (landlord_ == address(0) || stablecoin_ == address(0)) revert ZeroAddress();
+        uint8 decimals = IERC20Metadata(stablecoin_).decimals();
+        if (decimals != STABLECOIN_DECIMALS) revert UnsupportedStablecoin(decimals);
+
+        // US-01: amounts are positive whole cents.
+        _requireCents(p.monthlyRent);
+        _requireCents(p.depositTotal);
+
+        // US-01: tenant list is well formed.
+        uint256 count = p.tenants.length;
+        if (count == 0 || count > MAX_TENANTS || count != p.shares.length) revert BadTenantList();
+
+        uint256 sum;
+        for (uint256 i; i < count; ++i) {
+            address tenant = p.tenants[i];
+            if (tenant == address(0) || tenant == landlord_ || _slotPlusOne[tenant] != 0) {
+                revert InvalidTenant(tenant);
+            }
+            _requireCents(p.shares[i]);
+            _slotPlusOne[tenant] = i + 1;
+            sum += p.shares[i];
+        }
+
+        // US-01: shares add up exactly to the deposit.
+        if (sum != p.depositTotal) revert SharesMismatch(sum, p.depositTotal);
+
+        // US-02
+        // LAW: NY GOL § 7-108 (HSTPA 2019): deposit capped at one month's rent.
+        if (p.depositTotal > p.monthlyRent) revert DepositExceedsRent(p.depositTotal, p.monthlyRent);
+
+        // US-03: a neutral arbitrator, neither landlord nor tenant.
+        if (p.arbitrator == address(0) || p.arbitrator == landlord_ || _slotPlusOne[p.arbitrator] != 0) {
+            revert InvalidArbitrator(p.arbitrator);
+        }
+
+        // Funding deadline in the future, lease end after it.
+        if (p.fundingDeadline <= block.timestamp || p.leaseEnd <= p.fundingDeadline) revert BadDates();
+
+        factory = msg.sender;
+        leaseId = leaseId_;
+        landlord = landlord_;
+        arbitrator = p.arbitrator;
+        stablecoin = IERC20Metadata(stablecoin_);
+        monthlyRent = p.monthlyRent;
+        depositTotal = p.depositTotal;
+        fundingDeadline = p.fundingDeadline;
+        leaseEnd = p.leaseEnd;
+        _tenants = p.tenants;
+        _shares = p.shares;
+        // US-05: optional move-in report at creation.
+        moveInReportHash = p.moveInReportHash;
+        moveInReportURI = p.moveInReportURI;
+        state = LeaseState.Funding;
+    }
+
+    // ───────────────────────────── Internal ─────────────────────────────
+
+    function _requireCents(uint256 amount) private pure {
+        if (amount == 0) revert ZeroAmount();
+        if (amount % CENT != 0) revert NotWholeCents(amount);
+    }
+}

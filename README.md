@@ -1,0 +1,30 @@
+# Roommate Deposit Escrow
+
+CS-9223 Blockchain class project. A rental security deposit held in a smart contract, with each roommate's share issued as a non-transferable token that moves only through a landlord-approved swap. The swap includes a damage checkpoint. The contract also enforces New York's 14-day itemized-deduction rule (GOL § 7-108).
+
+Proof of concept on a testnet. Not legal advice and not a production product.
+
+## Setup
+
+Requires Node 22.13+ (see `.nvmrc`).
+
+```sh
+npm install
+npm run compile
+npm test
+```
+
+For Sepolia deploys later, copy `.env.example` to `.env` and fill in a test-wallet key and RPC URL. `.env` is git-ignored.
+
+## Layout
+
+| Path | Contents |
+| --- | --- |
+| `contracts/` | Solidity sources (`MockUSDC` test stablecoin so far) |
+| `test/` | Hardhat `node:test` tests |
+| `scripts/` | Deploy scripts |
+| `docs/plan/` | Sprint plans per group of user stories |
+
+## Plan
+
+- Sprint 1, lease setup (US-01 to US-05, plus cancel and walk-away US-25/26): [docs/plan/sprint-1-lease-setup.md](docs/plan/sprint-1-lease-setup.md)
