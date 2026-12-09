@@ -54,12 +54,33 @@ contract LeaseEscrow {
     /// @notice The move-in condition report was attached or replaced (US-05).
     /// @dev Emitted at creation too, so the event log holds every version of the baseline.
     event MoveInReportSet(bytes32 hash, string uri);
+    /// @notice The landlord cancelled the lease before it was fully funded (US-25).
+    event LeaseCancelled(uint256 fundedAtCancel);
+    /// @notice A tenant walked away before full funding; their slot is open (US-26).
+    event TenantWithdrew(address indexed tenant, uint256 index, uint256 refunded);
+    /// @notice The landlord put a new tenant in an open slot (US-26).
+    event SlotFilled(uint256 index, address indexed newTenant);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
     error NotLandlord();
+    error NotTenant();
+    error WrongState(LeaseState current);
     error ReportLocked();
     error ZeroHash();
+    error SlotNotOpen(uint256 index);
+
+    // ───────────────────────────── Modifiers ─────────────────────────────
+
+    modifier onlyLandlord() {
+        if (msg.sender != landlord) revert NotLandlord();
+        _;
+    }
+
+    modifier inState(LeaseState expected) {
+        if (state != expected) revert WrongState(state);
+        _;
+    }
     error ZeroAddress();
     error UnsupportedStablecoin(uint8 decimals);
     error ZeroAmount();
@@ -142,13 +163,51 @@ contract LeaseEscrow {
     ///      finds another. `fundedAmount` stays 0 until US-06, so the lock only bites then.
     /// @param hash SHA-256 of the report file (e.g. a PDF or a zip of photos). Must be nonzero.
     /// @param uri Where the file can be fetched, e.g. ipfs://...; may be empty.
-    function setMoveInReport(bytes32 hash, string calldata uri) external {
-        if (msg.sender != landlord) revert NotLandlord();
+    function setMoveInReport(bytes32 hash, string calldata uri) external onlyLandlord {
         if (state != LeaseState.Funding || fundedAmount != 0) revert ReportLocked();
         if (hash == bytes32(0)) revert ZeroHash();
         moveInReportHash = hash;
         moveInReportURI = uri;
         emit MoveInReportSet(hash, uri);
+    }
+
+    // ───────────────────────────── Backing out before full funding ─────────────────────────────
+
+    /// @notice Cancel a lease that isn't fully funded yet (US-25).
+    /// @dev Only flips the state. Paid tenants pull their refunds with withdrawRefund()
+    ///      (sprint 2), so one bad tenant address can't block the cancel.
+    function cancelLease() external onlyLandlord inState(LeaseState.Funding) {
+        state = LeaseState.Cancelled;
+        emit LeaseCancelled(fundedAmount);
+    }
+
+    /// @notice Leave the lease before it is fully funded (US-26). The slot reopens with
+    ///         its share unchanged; the landlord can fill it or cancel the lease.
+    /// @dev Sprint 2 adds the refund of what the caller paid and the burn of their tokens.
+    function walkAway() external inState(LeaseState.Funding) {
+        uint256 slot = _slotPlusOne[msg.sender];
+        if (slot == 0) revert NotTenant();
+        uint256 index = slot - 1;
+
+        _tenants[index] = address(0);
+        delete _slotPlusOne[msg.sender];
+
+        uint256 refunded = 0; // sprint 2: refund this tenant's deposit
+        emit TenantWithdrew(msg.sender, index, refunded);
+    }
+
+    /// @notice Put a new tenant in a slot someone walked away from (US-26). The share stays
+    ///         what it was when the lease was created.
+    function fillSlot(uint256 index, address newTenant) external onlyLandlord inState(LeaseState.Funding) {
+        if (index >= _tenants.length || _tenants[index] != address(0)) revert SlotNotOpen(index);
+        if (
+            newTenant == address(0) || newTenant == landlord || newTenant == arbitrator
+                || _slotPlusOne[newTenant] != 0
+        ) revert InvalidTenant(newTenant);
+
+        _tenants[index] = newTenant;
+        _slotPlusOne[newTenant] = index + 1;
+        emit SlotFilled(index, newTenant);
     }
 
     // ───────────────────────────── Reads (US-04) ─────────────────────────────
