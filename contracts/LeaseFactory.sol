@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.28;
+
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {LeaseEscrow} from "./LeaseEscrow.sol";
+import {LeaseParams} from "./LeaseTypes.sol";
+
+/// @title LeaseFactory
+/// @notice Creates one LeaseEscrow per apartment lease and keeps the list of genuine leases.
+/// @dev The owner is the platform admin. Lease rules are checked in the LeaseEscrow
+///      constructor, so a lease that breaks them is never deployed or registered.
+///      The UI should trust only leases for which `isLease` is true.
+contract LeaseFactory is Ownable {
+    /// @notice Deposit currency for every lease this factory creates.
+    address public immutable stablecoin;
+
+    address[] internal _leases;
+    mapping(address => bool) public isLease;
+    mapping(address => uint256[]) internal _leaseIdsByLandlord;
+
+    /// @notice A landlord created a lease (US-01). `leaseId` will also be its share-token ID.
+    event LeaseCreated(
+        uint256 indexed leaseId,
+        address indexed lease,
+        address indexed landlord,
+        address arbitrator,
+        uint256 monthlyRent,
+        uint256 depositTotal
+    );
+
+    error ZeroAddress();
+    error UnknownLease(uint256 leaseId);
+
+    /// @param stablecoin_ Deposit currency (6 decimals; each lease checks this).
+    constructor(address stablecoin_) Ownable(msg.sender) {
+        if (stablecoin_ == address(0)) revert ZeroAddress();
+        stablecoin = stablecoin_;
+    }
+
+    /// @notice Create a lease with the caller as landlord (US-01). It starts in Funding.
+    /// @param p Lease terms; reverts with the LeaseEscrow error for any rule it breaks.
+    /// @return leaseId The new lease's ID, counting from 0.
+    /// @return lease The new LeaseEscrow's address.
+    function createLease(LeaseParams calldata p) external returns (uint256 leaseId, address lease) {
+        leaseId = _leases.length;
+        lease = address(new LeaseEscrow(leaseId, msg.sender, stablecoin, p));
+
+        _leases.push(lease);
+        isLease[lease] = true;
+        _leaseIdsByLandlord[msg.sender].push(leaseId);
+
+        emit LeaseCreated(leaseId, lease, msg.sender, p.arbitrator, p.monthlyRent, p.depositTotal);
+    }
+
+    /// @notice Number of leases created so far.
+    function leaseCount() external view returns (uint256) {
+        return _leases.length;
+    }
+
+    /// @notice Address of the lease with this ID.
+    function leaseAt(uint256 leaseId) external view returns (address) {
+        if (leaseId >= _leases.length) revert UnknownLease(leaseId);
+        return _leases[leaseId];
+    }
+
+    /// @notice IDs of every lease `landlord` has created, oldest first.
+    function leasesOf(address landlord) external view returns (uint256[] memory) {
+        return _leaseIdsByLandlord[landlord];
+    }
+}
