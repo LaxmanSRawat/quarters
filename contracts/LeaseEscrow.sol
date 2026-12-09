@@ -49,8 +49,17 @@ contract LeaseEscrow {
     /// @dev tenant => slot index + 1 (0 = not a tenant).
     mapping(address => uint256) internal _slotPlusOne;
 
+    // ───────────────────────────── Events ─────────────────────────────
+
+    /// @notice The move-in condition report was attached or replaced (US-05).
+    /// @dev Emitted at creation too, so the event log holds every version of the baseline.
+    event MoveInReportSet(bytes32 hash, string uri);
+
     // ───────────────────────────── Errors ─────────────────────────────
 
+    error NotLandlord();
+    error ReportLocked();
+    error ZeroHash();
     error ZeroAddress();
     error UnsupportedStablecoin(uint8 decimals);
     error ZeroAmount();
@@ -122,6 +131,24 @@ contract LeaseEscrow {
         moveInReportHash = p.moveInReportHash;
         moveInReportURI = p.moveInReportURI;
         state = LeaseState.Funding;
+        if (p.moveInReportHash != bytes32(0)) emit MoveInReportSet(p.moveInReportHash, p.moveInReportURI);
+    }
+
+    // ───────────────────────────── Landlord (US-05) ─────────────────────────────
+
+    /// @notice Attach or replace the move-in condition report, the baseline for later
+    ///         damage claims.
+    /// @dev Locks at the first deposit, so no tenant pays against one report and then
+    ///      finds another. `fundedAmount` stays 0 until US-06, so the lock only bites then.
+    /// @param hash SHA-256 of the report file (e.g. a PDF or a zip of photos). Must be nonzero.
+    /// @param uri Where the file can be fetched, e.g. ipfs://...; may be empty.
+    function setMoveInReport(bytes32 hash, string calldata uri) external {
+        if (msg.sender != landlord) revert NotLandlord();
+        if (state != LeaseState.Funding || fundedAmount != 0) revert ReportLocked();
+        if (hash == bytes32(0)) revert ZeroHash();
+        moveInReportHash = hash;
+        moveInReportURI = uri;
+        emit MoveInReportSet(hash, uri);
     }
 
     // ───────────────────────────── Reads (US-04) ─────────────────────────────
