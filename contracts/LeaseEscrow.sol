@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
+import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {LeaseState, LeaseParams, LeaseTerms} from "./LeaseTypes.sol";
 
 /// @title LeaseEscrow
-/// @notice Holds one apartment's security deposit and enforces its terms.
+/// @notice Holds one apartment's security deposit and enforces its terms. The contract is
+///         also the lease's share token: an ERC-20 with 2 decimals, so 1 unit = $0.01 and a
+///         $600 share shows as 600.00 in a wallet (US-07).
 /// @dev The constructor validates every lease-setup rule (US-01, US-02, US-03), so any
 ///      escrow enforces them no matter who deploys it. Use leases registered by the
 ///      LeaseFactory; `factory` records the deployer so the UI can check that.
-contract LeaseEscrow {
+///      Share tokens can't be transferred or approved (US-11); only this contract's own
+///      mint, burn and (sprint 3) swap paths move them.
+contract LeaseEscrow is ERC20 {
     // ───────────────────────────── Constants ─────────────────────────────
 
     /// @notice Stablecoin decimals this contract supports (USDC-style).
@@ -69,6 +75,7 @@ contract LeaseEscrow {
     error ReportLocked();
     error ZeroHash();
     error SlotNotOpen(uint256 index);
+    error TransfersDisabled();
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -98,10 +105,15 @@ contract LeaseEscrow {
     /// @param landlord_ The lease creator; the factory passes its caller.
     /// @param stablecoin_ Deposit currency; must have 6 decimals.
     /// @param p Lease terms; see LeaseParams.
-    constructor(uint256 leaseId_, address landlord_, address stablecoin_, LeaseParams memory p) {
+    constructor(uint256 leaseId_, address landlord_, address stablecoin_, LeaseParams memory p)
+        ERC20(
+            string.concat("Lease #", Strings.toString(leaseId_), " Deposit Share"),
+            string.concat("DEP", Strings.toString(leaseId_))
+        )
+    {
         if (landlord_ == address(0) || stablecoin_ == address(0)) revert ZeroAddress();
-        uint8 decimals = IERC20Metadata(stablecoin_).decimals();
-        if (decimals != STABLECOIN_DECIMALS) revert UnsupportedStablecoin(decimals);
+        uint8 coinDecimals = IERC20Metadata(stablecoin_).decimals();
+        if (coinDecimals != STABLECOIN_DECIMALS) revert UnsupportedStablecoin(coinDecimals);
 
         // US-01: amounts are positive whole cents.
         _requireCents(p.monthlyRent);
@@ -251,6 +263,28 @@ contract LeaseEscrow {
     /// @notice Whether `account` is currently a tenant on this lease.
     function isTenant(address account) external view returns (bool) {
         return _slotPlusOne[account] != 0;
+    }
+
+    // ───────────────────────────── Share token (US-07, US-11) ─────────────────────────────
+
+    /// @notice 2 decimals: one token unit is one cent of deposit.
+    function decimals() public pure override returns (uint8) {
+        return 2;
+    }
+
+    /// @notice Disabled: share tokens can't be sold or given away (US-11).
+    function transfer(address, uint256) public pure override returns (bool) {
+        revert TransfersDisabled();
+    }
+
+    /// @notice Disabled: share tokens can't be sold or given away (US-11).
+    function transferFrom(address, address, uint256) public pure override returns (bool) {
+        revert TransfersDisabled();
+    }
+
+    /// @notice Disabled, so no allowance can ever be set for a share token (US-11).
+    function approve(address, uint256) public pure override returns (bool) {
+        revert TransfersDisabled();
     }
 
     // ───────────────────────────── Internal ─────────────────────────────

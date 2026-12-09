@@ -35,3 +35,4 @@ For Sepolia deploys later, copy `.env.example` to `.env` and fill in a test-wall
 ## Plan
 
 - Sprint 1, lease setup (US-01 to US-05, plus cancel and walk-away US-25/26): [docs/plan/sprint-1-lease-setup.md](docs/plan/sprint-1-lease-setup.md)
+- Sprint 2, funding (US-06 to US-09, US-11, refunds), draft: [docs/plan/sprint-2-funding.md](docs/plan/sprint-2-funding.md)
