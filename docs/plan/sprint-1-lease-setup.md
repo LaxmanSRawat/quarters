@@ -74,11 +74,13 @@ struct LeaseParams {
 }
 
 struct LeaseTerms {            // returned by termsFor(account), US-04
+    uint256 leaseId;
     address landlord;
     address arbitrator;
     address stablecoin;
     uint256 monthlyRent;
     uint256 depositTotal;
+    uint256 fundedAmount;      // 0 until US-06
     uint256 myShare;           // 0 if account isn't a tenant
     bool isTenant;
     State state;
@@ -103,6 +105,7 @@ event LeaseCreated(uint256 indexed leaseId, address indexed lease, address index
 function termsFor(address account) external view returns (LeaseTerms memory);
 function getTenants() external view returns (address[] memory tenants, uint256[] memory shares);
 function shareOf(address tenant) external view returns (uint256);
+function isTenant(address account) external view returns (bool);
 function setMoveInReport(bytes32 hash, string calldata uri) external; // landlord only
 function cancelLease() external;                                 // landlord only, Funding only
 function walkAway() external;                                    // listed tenant only, Funding only
@@ -142,7 +145,7 @@ event SlotFilled(uint256 index, address indexed newTenant);
 - [x] **T0 Project setup.** Hardhat 3, ethers 6, OpenZeppelin 5.6, MockUSDC with faucet, smoke test passing.
 - [x] **T1 `LeaseEscrow` skeleton.** Done 2026-11-26: `contracts/LeaseEscrow.sol`, `contracts/LeaseTypes.sol`, 15 tests in `test/LeaseEscrow.ts`. `State` enum, storage, constants, constructor validation for US-01/02/03. Tag each NY-law check with a `// LAW:` comment so the paper's law-to-code table can point at it.
 - [x] **T2 `LeaseFactory`.** Constructor takes the stablecoin, `Ownable` owner = deployer, `createLease`, lease registry, `LeaseCreated`. Done 2026-12-09: `contracts/LeaseFactory.sol`, 9 tests in `test/LeaseFactory.ts`. Lease IDs count from 0. Added `isLease(address)` so the UI trusts only factory-made leases, and `leasesOf(landlord)` for the landlord's dashboard.
-- [ ] **T3 Read functions (US-04).** `termsFor`, `getTenants`, `shareOf`.
+- [x] **T3 Read functions (US-04).** `termsFor`, `getTenants`, `shareOf`. Done 2026-12-09: also `isTenant`; `LeaseTerms` gained `leaseId` and `fundedAmount` so the UI can show funding progress from one call. 6 tests in `test/LeaseTerms.ts`.
 - [ ] **T4 Move-in report (US-05).** Optional at creation, `setMoveInReport`, lock rule, event.
 - [ ] **T4b Cancel and walk-away (US-25, US-26), no-money path.** `Cancelled` state, `cancelLease`, `walkAway`, `fillSlot`, events. Refunds and token burns follow in sprint 2 with US-06.
 - [ ] **T5 Tests** (list below), all in `test/LeaseSetup.ts` with a shared fixture.

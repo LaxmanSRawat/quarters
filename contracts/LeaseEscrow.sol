@@ -2,7 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
-import {LeaseState, LeaseParams} from "./LeaseTypes.sol";
+import {LeaseState, LeaseParams, LeaseTerms} from "./LeaseTypes.sol";
 
 /// @title LeaseEscrow
 /// @notice Holds one apartment's security deposit and enforces its terms.
@@ -122,6 +122,49 @@ contract LeaseEscrow {
         moveInReportHash = p.moveInReportHash;
         moveInReportURI = p.moveInReportURI;
         state = LeaseState.Funding;
+    }
+
+    // ───────────────────────────── Reads (US-04) ─────────────────────────────
+
+    /// @notice The lease terms as `account` sees them: rent, their share, arbitrator,
+    ///         timer lengths and the move-in report.
+    /// @dev Takes an address rather than reading msg.sender, so the UI, a block explorer
+    ///      or a test can look up any account's view.
+    function termsFor(address account) external view returns (LeaseTerms memory t) {
+        uint256 slot = _slotPlusOne[account];
+        t.leaseId = leaseId;
+        t.landlord = landlord;
+        t.arbitrator = arbitrator;
+        t.stablecoin = address(stablecoin);
+        t.monthlyRent = monthlyRent;
+        t.depositTotal = depositTotal;
+        t.fundedAmount = fundedAmount;
+        t.isTenant = slot != 0;
+        t.myShare = slot == 0 ? 0 : _shares[slot - 1];
+        t.state = state;
+        t.fundingDeadline = fundingDeadline;
+        t.leaseEnd = leaseEnd;
+        t.swapClaimWindow = SWAP_CLAIM_WINDOW;
+        t.deductionWindow = DEDUCTION_WINDOW;
+        t.moveInReportHash = moveInReportHash;
+        t.moveInReportURI = moveInReportURI;
+    }
+
+    /// @notice Every slot's tenant and share, in creation order. An open slot (after a
+    ///         walk-away, US-26) shows the zero address with its share unchanged.
+    function getTenants() external view returns (address[] memory tenants, uint256[] memory shares) {
+        return (_tenants, _shares);
+    }
+
+    /// @notice The share `account` owes or holds; 0 if it isn't a tenant.
+    function shareOf(address account) external view returns (uint256) {
+        uint256 slot = _slotPlusOne[account];
+        return slot == 0 ? 0 : _shares[slot - 1];
+    }
+
+    /// @notice Whether `account` is currently a tenant on this lease.
+    function isTenant(address account) external view returns (bool) {
+        return _slotPlusOne[account] != 0;
     }
 
     // ───────────────────────────── Internal ─────────────────────────────

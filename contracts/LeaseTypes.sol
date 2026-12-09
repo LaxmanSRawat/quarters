@@ -24,3 +24,23 @@ struct LeaseParams {
     bytes32 moveInReportHash; // optional; 0 = not set yet
     string moveInReportURI; // optional, e.g. ipfs://...
 }
+
+/// @notice Everything a tenant needs to review before paying (US-04), from one account's view.
+struct LeaseTerms {
+    uint256 leaseId;
+    address landlord;
+    address arbitrator;
+    address stablecoin;
+    uint256 monthlyRent;
+    uint256 depositTotal;
+    uint256 fundedAmount;
+    uint256 myShare; // 0 if the account isn't a tenant
+    bool isTenant;
+    LeaseState state;
+    uint64 fundingDeadline;
+    uint64 leaseEnd;
+    uint64 swapClaimWindow; // seconds
+    uint64 deductionWindow; // seconds
+    bytes32 moveInReportHash;
+    string moveInReportURI;
+}
