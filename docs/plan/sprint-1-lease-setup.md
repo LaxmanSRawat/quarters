@@ -148,8 +148,8 @@ event SlotFilled(uint256 index, address indexed newTenant);
 - [x] **T3 Read functions (US-04).** `termsFor`, `getTenants`, `shareOf`. Done 2026-12-09: also `isTenant`; `LeaseTerms` gained `leaseId` and `fundedAmount` so the UI can show funding progress from one call. 6 tests in `test/LeaseTerms.ts`.
 - [x] **T4 Move-in report (US-05).** Optional at creation, `setMoveInReport`, lock rule, event. Done 2026-12-09: the landlord can replace the report until the first deposit; `MoveInReportSet` is also emitted at creation, so the event log keeps every version of the baseline. 6 tests in `test/MoveInReport.ts`.
 - [x] **T4b Cancel and walk-away (US-25, US-26), no-money path.** `Cancelled` state, `cancelLease`, `walkAway`, `fillSlot`, events. Refunds and token burns follow in sprint 2 with US-06. Done 2026-12-09: added `onlyLandlord` and `inState` modifiers; a tenant who walked away can be let back in with `fillSlot`. 11 tests in `test/CancelWalkAway.ts`.
-- [ ] **T5 Tests** (list below), all in `test/LeaseSetup.ts` with a shared fixture.
-- [ ] **T6 Local deploy script.** `scripts/deploy.ts` deploys MockUSDC + LeaseFactory and creates one sample lease (3 roommates, $1,500 rent, $1,500 deposit split 600/450/450). Sepolia deploy comes once funding works.
+- [x] **T5 Tests** (list below). Done alongside each task: every item in the test plan is covered, 48 tests in total, split by story into `test/LeaseEscrow.ts`, `LeaseFactory.ts`, `LeaseTerms.ts`, `MoveInReport.ts` and `CancelWalkAway.ts` instead of one `LeaseSetup.ts`.
+- [x] **T6 Local deploy script.** `scripts/deploy.ts` deploys MockUSDC + LeaseFactory and creates one sample lease (3 roommates, $1,500 rent, $1,500 deposit split 600/450/450). Sepolia deploy comes once funding works. Done 2026-12-09: also gives each sample tenant 1,000 mUSDC, runs 7 post-deploy checks, and writes `deployments/local.json` (git-ignored). Run with `npm run node`, then `npm run deploy:local`.
 - [ ] **T7 UI display of the report hash (US-05 "shown in UI").** Deferred to the dashboard work in US-10. The contract read is ready after T4.
 
 ## Test plan (`test/LeaseSetup.ts`)

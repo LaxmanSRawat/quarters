@@ -14,13 +14,20 @@ npm run compile
 npm test
 ```
 
+Deploy locally (MockUSDC, LeaseFactory and a sample 3-roommate lease):
+
+```sh
+npm run node           # terminal 1: local chain at http://127.0.0.1:8545
+npm run deploy:local   # terminal 2: writes deployments/local.json
+```
+
 For Sepolia deploys later, copy `.env.example` to `.env` and fill in a test-wallet key and RPC URL. `.env` is git-ignored.
 
 ## Layout
 
 | Path | Contents |
 | --- | --- |
-| `contracts/` | Solidity sources (`MockUSDC` test stablecoin so far) |
+| `contracts/` | `LeaseFactory`, `LeaseEscrow`, shared types, `MockUSDC` test stablecoin |
 | `test/` | Hardhat `node:test` tests |
 | `scripts/` | Deploy scripts |
 | `docs/plan/` | Sprint plans per group of user stories |

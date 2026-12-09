@@ -1,0 +1,92 @@
+// Local deploy (T6): MockUSDC + LeaseFactory + one sample lease.
+//
+//   npm run node            # terminal 1: local chain on http://127.0.0.1:8545
+//   npm run deploy:local    # terminal 2: deploy and write deployments/local.json
+//
+// `npx hardhat run scripts/deploy.ts` with no --network also works, against a
+// throwaway in-process chain (useful as a smoke test). Sepolia comes in sprint 2.
+
+import { network } from "hardhat";
+import { parseUnits, sha256, toUtf8Bytes } from "ethers";
+import { mkdir, writeFile, rename } from "node:fs/promises";
+
+const LOCAL_CHAIN_ID = 31337n;
+const DAY = 86_400n;
+const usd = (amount: string) => parseUnits(amount, 6);
+
+const connection = await network.create();
+const { ethers } = connection;
+const { chainId } = await ethers.provider.getNetwork();
+if (chainId !== LOCAL_CHAIN_ID) {
+  throw new Error(`This script is for the local chain (31337), got ${chainId}. No transactions sent.`);
+}
+
+// Hardhat's default funded accounts, one per role.
+const [admin, landlord, t1, t2, t3, arbitrator] = await ethers.getSigners();
+
+const usdc = await ethers.deployContract("MockUSDC");
+await usdc.waitForDeployment();
+const factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]);
+await factory.waitForDeployment();
+console.log(`MockUSDC      ${await usdc.getAddress()}`);
+console.log(`LeaseFactory  ${await factory.getAddress()}  (owner ${admin.address})`);
+
+// Test funds so tenants can pay their shares once funding (US-06) exists.
+for (const tenant of [t1, t2, t3]) {
+  await (await usdc.faucet(tenant.address, usd("1000"))).wait();
+}
+
+// Sample lease: $1,500 rent, $1,500 deposit split 600 / 450 / 450.
+const now = BigInt((await ethers.provider.getBlock("latest"))!.timestamp);
+const params = {
+  monthlyRent: usd("1500"),
+  depositTotal: usd("1500"),
+  tenants: [t1.address, t2.address, t3.address],
+  shares: [usd("600"), usd("450"), usd("450")],
+  arbitrator: arbitrator.address,
+  fundingDeadline: now + 7n * DAY,
+  leaseEnd: now + 365n * DAY,
+  moveInReportHash: sha256(toUtf8Bytes("sample move-in report")),
+  moveInReportURI: "",
+};
+const { leaseId, lease: leaseAddress } = await factory.connect(landlord).createLease.staticCall(params);
+await (await factory.connect(landlord).createLease(params)).wait();
+const lease = await ethers.getContractAt("LeaseEscrow", leaseAddress);
+console.log(`Sample lease  ${leaseAddress}  (id ${leaseId})`);
+
+// Check the deployment before writing anything.
+const terms = await lease.termsFor(t1.address);
+const checks: [string, unknown, unknown][] = [
+  ["factory registers the lease", await factory.isLease(leaseAddress), true],
+  ["lease is in Funding", terms.state, 0n],
+  ["landlord", terms.landlord, landlord.address],
+  ["arbitrator", terms.arbitrator, arbitrator.address],
+  ["t1's share", terms.myShare, usd("600")],
+  ["deposit total", terms.depositTotal, usd("1500")],
+  ["t3's test funds", await usdc.balanceOf(t3.address), usd("1000")],
+];
+const failed = checks.filter(([, actual, expected]) => actual !== expected);
+if (failed.length > 0) {
+  for (const [name, actual, expected] of failed) console.error(`✗ ${name}: got ${actual}, expected ${expected}`);
+  throw new Error("Post-deployment checks failed. deployments/local.json not written.");
+}
+console.log(`All ${checks.length} post-deployment checks passed.`);
+
+const record = {
+  chainId: Number(chainId),
+  deployedAt: new Date().toISOString(),
+  contracts: { MockUSDC: await usdc.getAddress(), LeaseFactory: await factory.getAddress() },
+  sampleLease: { leaseId: Number(leaseId), address: leaseAddress },
+  accounts: {
+    admin: admin.address,
+    landlord: landlord.address,
+    tenants: [t1.address, t2.address, t3.address],
+    arbitrator: arbitrator.address,
+  },
+};
+await mkdir("deployments", { recursive: true });
+await writeFile("deployments/local.json.tmp", JSON.stringify(record, null, 2) + "\n");
+await rename("deployments/local.json.tmp", "deployments/local.json");
+console.log("Wrote deployments/local.json");
+
+await connection.close();
