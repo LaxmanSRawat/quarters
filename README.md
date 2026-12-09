@@ -21,7 +21,23 @@ npm run node           # terminal 1: local chain at http://127.0.0.1:8545
 npm run deploy:local   # terminal 2: writes deployments/local.json
 ```
 
-For Sepolia deploys later, copy `.env.example` to `.env` and fill in a test-wallet key and RPC URL. `.env` is git-ignored.
+## Sepolia
+
+Deployed and verified on Etherscan (addresses in `deployments/sepolia.json`):
+
+| Contract | Address |
+| --- | --- |
+| MockUSDC | [0xa87fF367777f2Ec79ffbFd53faa0f5026048E981](https://sepolia.etherscan.io/address/0xa87fF367777f2Ec79ffbFd53faa0f5026048E981#code) |
+| LeaseFactory | [0x951b0aD27393d2EA0ab419e1f9B85B3510B14993](https://sepolia.etherscan.io/address/0x951b0aD27393d2EA0ab419e1f9B85B3510B14993#code) |
+
+To deploy your own set, copy `.env.example` to `.env` (a test wallet's key, a Sepolia RPC URL and an Etherscan API key; `.env` is git-ignored), then:
+
+```sh
+npm run deploy:sepolia   # preflight, deploy, check, write deployments/sepolia.json, verify
+npm run verify:sepolia   # retry verification only; LEASE=<address> also verifies a lease
+```
+
+The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1` to replace it.
 
 ## Layout
 
@@ -35,4 +51,4 @@ For Sepolia deploys later, copy `.env.example` to `.env` and fill in a test-wall
 ## Plan
 
 - Sprint 1, lease setup (US-01 to US-05, plus cancel and walk-away US-25/26): [docs/plan/sprint-1-lease-setup.md](docs/plan/sprint-1-lease-setup.md)
-- Sprint 2, funding (US-06 to US-09, US-11, refunds), draft: [docs/plan/sprint-2-funding.md](docs/plan/sprint-2-funding.md)
+- Sprint 2, funding (US-06 to US-09, US-11, refunds): [docs/plan/sprint-2-funding.md](docs/plan/sprint-2-funding.md)

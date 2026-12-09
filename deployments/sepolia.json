@@ -1,0 +1,10 @@
+{
+  "chainId": 11155111,
+  "deployedAt": "2026-12-09T22:42:01.365Z",
+  "deployBlock": 12305053,
+  "contracts": {
+    "MockUSDC": "0xa87fF367777f2Ec79ffbFd53faa0f5026048E981",
+    "LeaseFactory": "0x951b0aD27393d2EA0ab419e1f9B85B3510B14993"
+  },
+  "admin": "0x6334034E4366D85Aa5A39fdE21C63B177c04133C"
+}
