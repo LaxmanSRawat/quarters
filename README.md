@@ -14,7 +14,7 @@ npm run compile
 npm test
 ```
 
-Deploy locally (MockUSDC, LeaseFactory and a sample 3-roommate lease):
+Deploy locally (MockUSDC, LeaseFactory and a sample 3-roommate lease, already funded and Active):
 
 ```sh
 npm run node           # terminal 1: local chain at http://127.0.0.1:8545

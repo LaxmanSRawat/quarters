@@ -1,10 +1,12 @@
-// Local deploy (T6): MockUSDC + LeaseFactory + one sample lease.
+// Local deploy: MockUSDC + LeaseFactory + one sample lease, fully funded by
+// its three tenants so it starts Active (sprint 1 T6, sprint 2 T9).
 //
 //   npm run node            # terminal 1: local chain on http://127.0.0.1:8545
 //   npm run deploy:local    # terminal 2: deploy and write deployments/local.json
 //
 // `npx hardhat run scripts/deploy.ts` with no --network also works, against a
-// throwaway in-process chain (useful as a smoke test). Sepolia comes in sprint 2.
+// throwaway in-process chain (useful as a smoke test). For Sepolia see
+// scripts/deploy-sepolia.ts.
 
 import { network } from "hardhat";
 import { parseUnits, sha256, toUtf8Bytes } from "ethers";
@@ -31,7 +33,7 @@ await factory.waitForDeployment();
 console.log(`MockUSDC      ${await usdc.getAddress()}`);
 console.log(`LeaseFactory  ${await factory.getAddress()}  (owner ${admin.address})`);
 
-// Test funds so tenants can pay their shares once funding (US-06) exists.
+// Test funds for the tenants to pay their shares from.
 for (const tenant of [t1, t2, t3]) {
   await (await usdc.faucet(tenant.address, usd("1000"))).wait();
 }
@@ -54,16 +56,27 @@ await (await factory.connect(landlord).createLease(params)).wait();
 const lease = await ethers.getContractAt("LeaseEscrow", leaseAddress);
 console.log(`Sample lease  ${leaseAddress}  (id ${leaseId})`);
 
+// Each tenant approves the lease for their share, then pays it (US-06). The
+// last payment activates the lease (US-08).
+for (const [i, tenant] of [t1, t2, t3].entries()) {
+  await (await usdc.connect(tenant).approve(leaseAddress, params.shares[i])).wait();
+  await (await lease.connect(tenant).fund()).wait();
+}
+console.log("Sample lease  funded by all 3 tenants");
+
 // Check the deployment before writing anything.
 const terms = await lease.termsFor(t1.address);
 const checks: [string, unknown, unknown][] = [
   ["factory registers the lease", await factory.isLease(leaseAddress), true],
-  ["lease is in Funding", terms.state, 0n],
+  ["lease is Active", terms.state, 1n],
+  ["lease holds the full deposit", await usdc.balanceOf(leaseAddress), usd("1500")],
+  ["funded amount", terms.fundedAmount, usd("1500")],
+  ["t1 holds 600.00 share tokens", await lease.balanceOf(t1.address), 60_000n],
   ["landlord", terms.landlord, landlord.address],
   ["arbitrator", terms.arbitrator, arbitrator.address],
   ["t1's share", terms.myShare, usd("600")],
   ["deposit total", terms.depositTotal, usd("1500")],
-  ["t3's test funds", await usdc.balanceOf(t3.address), usd("1000")],
+  ["t3's test funds after paying", await usdc.balanceOf(t3.address), usd("550")],
 ];
 const failed = checks.filter(([, actual, expected]) => actual !== expected);
 if (failed.length > 0) {

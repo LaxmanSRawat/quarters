@@ -1,8 +1,8 @@
-# Sprint 2: Funding (US-06 to US-09) — DRAFT
+# Sprint 2: Funding (US-06 to US-09)
 
 Goal: tenants pay their shares into the lease, receive share tokens they can't sell, and the lease activates once fully funded. Anyone who backs out (cancel, walk-away, missed deadline) gets 100% back. The sprint ends with the first Sepolia deploy.
 
-Status: in progress. All decisions answered 2026-12-09 (see the log at the end).
+Status: done 2026-12-09, T1–T9 complete. The "visible in the UI" half of US-07 waits for the dashboard (US-10), like sprint 1 T7. All decisions answered 2026-12-09 (see the log at the end).
 
 ## Stories in scope
 
@@ -98,7 +98,7 @@ The ERC-20 adds about 3 KB to `LeaseEscrow`, and the factory carries a copy of i
 - [x] **T6 Carry-over test (US-05).** The move-in report can't change after the first deposit. Done in T2: one-way `reportLocked` flag set by `fund()`; 2 tests in `test/Funding.ts`.
 - [x] **T7 Size guard.** A test fails if `LeaseFactory` exceeds 22 KB. Done 2026-12-09: `test/ContractSize.ts` checks both contracts against the 22 KB budget and the 49,152-byte init-code limit (EIP-3860), and names the size in the failure message. Checked that it fails with a 10 KB budget.
 - [x] **T8 Sepolia deploy.** A `scripts/deploy-sepolia.ts` script with a preflight check of `.env` and the chain ID, plus contract verification on Etherscan (`@nomicfoundation/hardhat-verify`) so the TA can read the contracts on the block explorer. Needs your test wallet(s) and an RPC URL. Done 2026-12-09: `npm run deploy:sepolia` checks `.env`, the key format, the chain ID and the balance (2x the estimated cost) before sending anything, and refuses to overwrite `deployments/sepolia.json` unless `REDEPLOY=1`. It deploys MockUSDC and LeaseFactory, runs 4 post-deploy checks, records the addresses, then verifies on Etherscan with retries (`npm run verify:sepolia` retries verification alone, and `LEASE=<address>` verifies a lease). Deployed at block 12305053: MockUSDC `0xa87fF367777f2Ec79ffbFd53faa0f5026048E981`, LeaseFactory `0x951b0aD27393d2EA0ab419e1f9B85B3510B14993`, both verified, about 0.026 Sepolia ETH. No sample lease yet: it needs the tenant and arbitrator MetaMask addresses.
-- [ ] **T9 Update the local deploy script.** The sample tenants fund the sample lease, so it starts `Active`.
+- [x] **T9 Update the local deploy script.** The sample tenants fund the sample lease, so it starts `Active`. Done 2026-12-09: each tenant approves and pays its share in `scripts/deploy.ts`, and the post-deploy checks grew from 7 to 10 (state Active, lease holds $1,500, funded amount, t1 holds 600.00 share tokens, t3 has $550 left).
 
 ## Test plan
 
