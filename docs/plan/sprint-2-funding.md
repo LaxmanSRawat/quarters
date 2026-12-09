@@ -91,11 +91,11 @@ The ERC-20 adds about 3 KB to `LeaseEscrow`, and the factory carries a copy of i
 ## Tasks, in order
 
 - [x] **T1 Share token (US-07, US-11).** `LeaseEscrow is ERC20`, 2 decimals, name and symbol from the lease ID; `transfer`, `transferFrom` and `approve` revert. Done 2026-12-09: 4 tests in `test/ShareToken.ts`. Sizes after: `LeaseEscrow` 5.6 KB, `LeaseFactory` 11.2 KB.
-- [ ] **T2 `fund()` (US-06, US-07).** SafeERC20 pull of the exact share, per-slot paid flag, mint, `Funded` event, `ReentrancyGuard`.
+- [x] **T2 `fund()` (US-06, US-07).** SafeERC20 pull of the exact share, per-slot paid flag, mint, `Funded` event, `ReentrancyGuard`. Done 2026-12-09: also `hasPaid(account)`, `myPaid` in `termsFor`, and a third `paid[]` array from `getTenants`. 15 tests in `test/Funding.ts`, each money test checking the invariant. Sizes after: `LeaseEscrow` 7.6 KB, `LeaseFactory` 13.3 KB.
 - [ ] **T3 Activation (US-08).** The last deposit moves the lease to `Active` and emits `LeaseActivated`.
-- [ ] **T4 Refunds for walk-away and cancel (US-26, US-25).** Refund inside `walkAway`; `withdrawRefund` after `cancelLease`; burn tokens.
+- [ ] **T4 Refunds for walk-away and cancel (US-26, US-25).** Refund inside `walkAway`; `withdrawRefund` after `cancelLease`; burn tokens. Walk-away half done in T2 (2026-12-09): once `fund()` existed, a paid tenant walking away would otherwise have left their money behind. Remaining: `withdrawRefund` after a cancel, and the reentrancy test.
 - [ ] **T5 Deadline refund (US-09).** `expireFunding()` for anyone after the deadline; `withdrawRefund` past the deadline also expires the lease; `fund` and `fillSlot` closed after the deadline.
-- [ ] **T6 Carry-over test (US-05).** The move-in report can't change after the first deposit.
+- [x] **T6 Carry-over test (US-05).** The move-in report can't change after the first deposit. Done in T2: one-way `reportLocked` flag set by `fund()`; 2 tests in `test/Funding.ts`.
 - [ ] **T7 Size guard.** A test fails if `LeaseFactory` exceeds 22 KB.
 - [ ] **T8 Sepolia deploy.** A `scripts/deploy-sepolia.ts` script with a preflight check of `.env` and the chain ID, plus contract verification on Etherscan (`@nomicfoundation/hardhat-verify`) so the TA can read the contracts on the block explorer. Needs your test wallet(s) and an RPC URL.
 - [ ] **T9 Update the local deploy script.** The sample tenants fund the sample lease, so it starts `Active`.

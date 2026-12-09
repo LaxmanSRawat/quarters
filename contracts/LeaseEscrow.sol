@@ -2,7 +2,10 @@
 pragma solidity ^0.8.28;
 
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {LeaseState, LeaseParams, LeaseTerms} from "./LeaseTypes.sol";
 
@@ -15,7 +18,9 @@ import {LeaseState, LeaseParams, LeaseTerms} from "./LeaseTypes.sol";
 ///      LeaseFactory; `factory` records the deployer so the UI can check that.
 ///      Share tokens can't be transferred or approved (US-11); only this contract's own
 ///      mint, burn and (sprint 3) swap paths move them.
-contract LeaseEscrow is ERC20 {
+contract LeaseEscrow is ERC20, ReentrancyGuard {
+    using SafeERC20 for IERC20;
+
     // ───────────────────────────── Constants ─────────────────────────────
 
     /// @notice Stablecoin decimals this contract supports (USDC-style).
@@ -43,15 +48,21 @@ contract LeaseEscrow is ERC20 {
     uint64 public immutable leaseEnd;
 
     LeaseState public state;
-    /// @notice Amount deposited so far. Stays 0 until funding (US-06) exists.
+    /// @notice Stablecoin currently held for this lease (base units).
+    /// @dev Invariant: stablecoin.balanceOf(this) == fundedAmount == totalSupply() * CENT.
     uint256 public fundedAmount;
     bytes32 public moveInReportHash;
     string public moveInReportURI;
+    /// @notice Set at the first deposit and never cleared: the report can't change after that.
+    bool public reportLocked;
 
     /// @dev Slot i holds a tenant and the share fixed for that slot. A slot's share never
     ///      changes; its tenant can be replaced only after a walk-away (US-26).
     address[] internal _tenants;
     uint256[] internal _shares;
+    /// @dev Whether slot i's share is currently paid in. Per slot, not per address, because
+    ///      a refilled slot starts unpaid.
+    mapping(uint256 => bool) internal _paid;
     /// @dev tenant => slot index + 1 (0 = not a tenant).
     mapping(address => uint256) internal _slotPlusOne;
 
@@ -66,15 +77,32 @@ contract LeaseEscrow is ERC20 {
     event TenantWithdrew(address indexed tenant, uint256 index, uint256 refunded);
     /// @notice The landlord put a new tenant in an open slot (US-26).
     event SlotFilled(uint256 index, address indexed newTenant);
+    /// @notice A tenant paid their share and received share tokens (US-06, US-07).
+    event Funded(address indexed tenant, uint256 index, uint256 amount);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
+    // Lease creation (US-01, US-02, US-03)
+    error ZeroAddress();
+    error UnsupportedStablecoin(uint8 decimals);
+    error ZeroAmount();
+    error NotWholeCents(uint256 amount);
+    error BadTenantList();
+    error InvalidTenant(address tenant);
+    error SharesMismatch(uint256 sumOfShares, uint256 depositTotal);
+    error DepositExceedsRent(uint256 depositTotal, uint256 monthlyRent);
+    error InvalidArbitrator(address arbitrator);
+    error BadDates();
+
+    // Access and lifecycle
     error NotLandlord();
     error NotTenant();
     error WrongState(LeaseState current);
     error ReportLocked();
     error ZeroHash();
     error SlotNotOpen(uint256 index);
+    error FundingClosed();
+    error AlreadyPaid();
     error TransfersDisabled();
 
     // ───────────────────────────── Modifiers ─────────────────────────────
@@ -88,16 +116,6 @@ contract LeaseEscrow is ERC20 {
         if (state != expected) revert WrongState(state);
         _;
     }
-    error ZeroAddress();
-    error UnsupportedStablecoin(uint8 decimals);
-    error ZeroAmount();
-    error NotWholeCents(uint256 amount);
-    error BadTenantList();
-    error InvalidTenant(address tenant);
-    error SharesMismatch(uint256 sumOfShares, uint256 depositTotal);
-    error DepositExceedsRent(uint256 depositTotal, uint256 monthlyRent);
-    error InvalidArbitrator(address arbitrator);
-    error BadDates();
 
     // ───────────────────────────── Setup ─────────────────────────────
 
@@ -171,16 +189,39 @@ contract LeaseEscrow is ERC20 {
 
     /// @notice Attach or replace the move-in condition report, the baseline for later
     ///         damage claims.
-    /// @dev Locks at the first deposit, so no tenant pays against one report and then
-    ///      finds another. `fundedAmount` stays 0 until US-06, so the lock only bites then.
+    /// @dev Locks for good at the first deposit, so no tenant pays against one report and
+    ///      then finds another, even if that deposit is later refunded.
     /// @param hash SHA-256 of the report file (e.g. a PDF or a zip of photos). Must be nonzero.
     /// @param uri Where the file can be fetched, e.g. ipfs://...; may be empty.
     function setMoveInReport(bytes32 hash, string calldata uri) external onlyLandlord {
-        if (state != LeaseState.Funding || fundedAmount != 0) revert ReportLocked();
+        if (state != LeaseState.Funding || reportLocked) revert ReportLocked();
         if (hash == bytes32(0)) revert ZeroHash();
         moveInReportHash = hash;
         moveInReportURI = uri;
         emit MoveInReportSet(hash, uri);
+    }
+
+    // ───────────────────────────── Funding (US-06, US-07) ─────────────────────────────
+
+    /// @notice Pay your share into the lease and receive share tokens: one token unit per
+    ///         cent paid. Approve this contract on the stablecoin for your share first.
+    /// @dev Pulls exactly the slot's share; a short allowance or balance reverts in the coin.
+    ///      Effects happen before the transfer (checks → effects → interactions).
+    function fund() external nonReentrant inState(LeaseState.Funding) {
+        if (block.timestamp >= fundingDeadline) revert FundingClosed();
+        uint256 slot = _slotPlusOne[msg.sender];
+        if (slot == 0) revert NotTenant();
+        uint256 index = slot - 1;
+        if (_paid[index]) revert AlreadyPaid();
+
+        uint256 amount = _shares[index];
+        _paid[index] = true;
+        fundedAmount += amount;
+        reportLocked = true;
+        _mint(msg.sender, amount / CENT);
+        emit Funded(msg.sender, index, amount);
+
+        IERC20(address(stablecoin)).safeTransferFrom(msg.sender, address(this), amount);
     }
 
     // ───────────────────────────── Backing out before full funding ─────────────────────────────
@@ -193,10 +234,10 @@ contract LeaseEscrow is ERC20 {
         emit LeaseCancelled(fundedAmount);
     }
 
-    /// @notice Leave the lease before it is fully funded (US-26). The slot reopens with
-    ///         its share unchanged; the landlord can fill it or cancel the lease.
-    /// @dev Sprint 2 adds the refund of what the caller paid and the burn of their tokens.
-    function walkAway() external inState(LeaseState.Funding) {
+    /// @notice Leave the lease before it is fully funded (US-26). If you paid, you get 100%
+    ///         back and your share tokens are burned. The slot reopens with its share
+    ///         unchanged; the landlord can fill it or cancel the lease.
+    function walkAway() external nonReentrant inState(LeaseState.Funding) {
         uint256 slot = _slotPlusOne[msg.sender];
         if (slot == 0) revert NotTenant();
         uint256 index = slot - 1;
@@ -204,8 +245,16 @@ contract LeaseEscrow is ERC20 {
         _tenants[index] = address(0);
         delete _slotPlusOne[msg.sender];
 
-        uint256 refunded = 0; // sprint 2: refund this tenant's deposit
+        uint256 refunded;
+        if (_paid[index]) {
+            refunded = _shares[index];
+            _paid[index] = false;
+            fundedAmount -= refunded;
+            _burn(msg.sender, refunded / CENT);
+        }
         emit TenantWithdrew(msg.sender, index, refunded);
+
+        if (refunded != 0) IERC20(address(stablecoin)).safeTransfer(msg.sender, refunded);
     }
 
     /// @notice Put a new tenant in a slot someone walked away from (US-26). The share stays
@@ -239,6 +288,7 @@ contract LeaseEscrow is ERC20 {
         t.fundedAmount = fundedAmount;
         t.isTenant = slot != 0;
         t.myShare = slot == 0 ? 0 : _shares[slot - 1];
+        t.myPaid = slot != 0 && _paid[slot - 1];
         t.state = state;
         t.fundingDeadline = fundingDeadline;
         t.leaseEnd = leaseEnd;
@@ -248,10 +298,24 @@ contract LeaseEscrow is ERC20 {
         t.moveInReportURI = moveInReportURI;
     }
 
-    /// @notice Every slot's tenant and share, in creation order. An open slot (after a
-    ///         walk-away, US-26) shows the zero address with its share unchanged.
-    function getTenants() external view returns (address[] memory tenants, uint256[] memory shares) {
-        return (_tenants, _shares);
+    /// @notice Every slot's tenant, share and whether it's paid, in creation order. An open
+    ///         slot (after a walk-away, US-26) shows the zero address with its share unchanged.
+    function getTenants()
+        external
+        view
+        returns (address[] memory tenants, uint256[] memory shares, bool[] memory paid)
+    {
+        paid = new bool[](_tenants.length);
+        for (uint256 i; i < paid.length; ++i) {
+            paid[i] = _paid[i];
+        }
+        return (_tenants, _shares, paid);
+    }
+
+    /// @notice Whether `account` is a current tenant whose share is paid in.
+    function hasPaid(address account) external view returns (bool) {
+        uint256 slot = _slotPlusOne[account];
+        return slot != 0 && _paid[slot - 1];
     }
 
     /// @notice The share `account` owes or holds; 0 if it isn't a tenant.

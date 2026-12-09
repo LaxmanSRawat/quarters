@@ -36,6 +36,7 @@ struct LeaseTerms {
     uint256 fundedAmount;
     uint256 myShare; // 0 if the account isn't a tenant
     bool isTenant;
+    bool myPaid; // whether the account's share is paid in
     LeaseState state;
     uint64 fundingDeadline;
     uint64 leaseEnd;
