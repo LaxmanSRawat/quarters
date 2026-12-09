@@ -57,7 +57,7 @@ function withdrawRefund() external;    // US-09/25: after a cancel or a missed d
 
 event Funded(address indexed tenant, uint256 slot, uint256 amount);
 event LeaseActivated(uint256 depositTotal);
-event FundingExpired();
+event FundingExpired(uint256 fundedAtExpiry);
 event Refunded(address indexed tenant, uint256 amount);
 ```
 
@@ -94,7 +94,7 @@ The ERC-20 adds about 3 KB to `LeaseEscrow`, and the factory carries a copy of i
 - [x] **T2 `fund()` (US-06, US-07).** SafeERC20 pull of the exact share, per-slot paid flag, mint, `Funded` event, `ReentrancyGuard`. Done 2026-12-09: also `hasPaid(account)`, `myPaid` in `termsFor`, and a third `paid[]` array from `getTenants`. 15 tests in `test/Funding.ts`, each money test checking the invariant. Sizes after: `LeaseEscrow` 7.6 KB, `LeaseFactory` 13.3 KB.
 - [x] **T3 Activation (US-08).** The last deposit moves the lease to `Active` and emits `LeaseActivated`. Done 2026-12-09: inside `fund()`, before the coin transfer. 4 tests added to `test/Funding.ts` (now 18).
 - [x] **T4 Refunds for walk-away and cancel (US-26, US-25).** Refund inside `walkAway`; `withdrawRefund` after `cancelLease`; burn tokens. Walk-away half done in T2. Done 2026-12-09: `withdrawRefund` with a `Refunded` event; reentrancy tested with two test-only mocks (`HookCoin` calls the recipient back on transfer, `ReentrantTenant` tries to take the refund twice). Removing the guard makes the test fail, and the check-effects order still blocks the second refund. 8 tests in `test/Refunds.ts`.
-- [ ] **T5 Deadline refund (US-09).** `expireFunding()` for anyone after the deadline; `withdrawRefund` past the deadline also expires the lease; `fund` and `fillSlot` closed after the deadline.
+- [x] **T5 Deadline refund (US-09).** `expireFunding()` for anyone after the deadline; `withdrawRefund` past the deadline also expires the lease; `fund` and `fillSlot` closed after the deadline. Done 2026-12-09: also a `fundingExpired()` view so the UI can show an expired lease before anyone closes it. After the deadline a tenant can still walk away and the landlord can still cancel; both just refund. 10 tests in `test/Deadline.ts`. Sizes after: `LeaseEscrow` 8.6 KB, `LeaseFactory` 14.4 KB.
 - [x] **T6 Carry-over test (US-05).** The move-in report can't change after the first deposit. Done in T2: one-way `reportLocked` flag set by `fund()`; 2 tests in `test/Funding.ts`.
 - [ ] **T7 Size guard.** A test fails if `LeaseFactory` exceeds 22 KB.
 - [ ] **T8 Sepolia deploy.** A `scripts/deploy-sepolia.ts` script with a preflight check of `.env` and the chain ID, plus contract verification on Etherscan (`@nomicfoundation/hardhat-verify`) so the TA can read the contracts on the block explorer. Needs your test wallet(s) and an RPC URL.

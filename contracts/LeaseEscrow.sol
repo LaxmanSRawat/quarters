@@ -83,6 +83,8 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     event LeaseActivated(uint256 depositTotal);
     /// @notice A paid tenant took their deposit back from a cancelled lease (US-25, US-09).
     event Refunded(address indexed tenant, uint256 index, uint256 amount);
+    /// @notice The funding deadline passed before the lease was full; it is now Cancelled (US-09).
+    event FundingExpired(uint256 fundedAtExpiry);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -106,6 +108,7 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     error ZeroHash();
     error SlotNotOpen(uint256 index);
     error FundingClosed();
+    error FundingStillOpen();
     error AlreadyPaid();
     error NothingToRefund();
     error TransfersDisabled();
@@ -247,9 +250,25 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
         emit LeaseCancelled(fundedAmount);
     }
 
-    /// @notice Take back 100% of your deposit from a cancelled lease (US-25). Your share
-    ///         tokens are burned. Each paid tenant calls this once.
+    /// @notice Close a lease that missed its funding deadline (US-09). Anyone can call it:
+    ///         the admin, the landlord, a tenant or a stranger. It moves no money; paid
+    ///         tenants then call withdrawRefund().
+    function expireFunding() external inState(LeaseState.Funding) {
+        if (block.timestamp < fundingDeadline) revert FundingStillOpen();
+        _expire();
+    }
+
+    /// @notice Whether the funding deadline has passed with the lease still not full, so
+    ///         it can be expired. Lets the UI show "expired" before anyone closes it.
+    function fundingExpired() external view returns (bool) {
+        return state == LeaseState.Funding && block.timestamp >= fundingDeadline;
+    }
+
+    /// @notice Take back 100% of your deposit from a cancelled lease (US-25), or from one
+    ///         that missed its funding deadline (US-09), which this call closes first if
+    ///         nobody has yet. Your share tokens are burned. Each paid tenant calls this once.
     function withdrawRefund() external nonReentrant {
+        if (state == LeaseState.Funding && block.timestamp >= fundingDeadline) _expire();
         if (state != LeaseState.Cancelled) revert WrongState(state);
         uint256 slot = _slotPlusOne[msg.sender];
         if (slot == 0 || !_paid[slot - 1]) revert NothingToRefund();
@@ -290,6 +309,7 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     /// @notice Put a new tenant in a slot someone walked away from (US-26). The share stays
     ///         what it was when the lease was created.
     function fillSlot(uint256 index, address newTenant) external onlyLandlord inState(LeaseState.Funding) {
+        if (block.timestamp >= fundingDeadline) revert FundingClosed();
         if (index >= _tenants.length || _tenants[index] != address(0)) revert SlotNotOpen(index);
         if (
             newTenant == address(0) || newTenant == landlord || newTenant == arbitrator
@@ -382,6 +402,11 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     }
 
     // ───────────────────────────── Internal ─────────────────────────────
+
+    function _expire() private {
+        state = LeaseState.Cancelled;
+        emit FundingExpired(fundedAmount);
+    }
 
     function _requireCents(uint256 amount) private pure {
         if (amount == 0) revert ZeroAmount();
