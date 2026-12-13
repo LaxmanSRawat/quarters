@@ -2,6 +2,7 @@
 pragma solidity ^0.8.28;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {LeaseEscrow} from "./LeaseEscrow.sol";
 import {LeaseParams} from "./LeaseTypes.sol";
@@ -15,7 +16,10 @@ import {LeaseParams} from "./LeaseTypes.sol";
 ///      The owner is the platform admin. Lease rules are checked in LeaseEscrow.initialize,
 ///      so a lease that breaks them is never created or registered.
 ///      The UI should trust only leases for which `isLease` is true.
-contract LeaseFactory is Ownable {
+///      In an emergency the owner can pause lease creation (sprint 5). The pause reaches
+///      only this factory: leases have no admin, so every existing lease and its deposit
+///      carries on as before.
+contract LeaseFactory is Ownable, Pausable {
     /// @notice Deposit currency for every lease this factory creates.
     address public immutable stablecoin;
     /// @notice The LeaseEscrow every lease is a clone of.
@@ -50,7 +54,7 @@ contract LeaseFactory is Ownable {
     /// @param p Lease terms; reverts with the LeaseEscrow error for any rule it breaks.
     /// @return leaseId The new lease's ID, counting from 0.
     /// @return lease The new lease's address (a clone of `implementation`).
-    function createLease(LeaseParams calldata p) external returns (uint256 leaseId, address lease) {
+    function createLease(LeaseParams calldata p) external whenNotPaused returns (uint256 leaseId, address lease) {
         leaseId = _leases.length;
         lease = Clones.clone(implementation);
         LeaseEscrow(lease).initialize(leaseId, msg.sender, stablecoin, p);
@@ -60,6 +64,17 @@ contract LeaseFactory is Ownable {
         _leaseIdsByLandlord[msg.sender].push(leaseId);
 
         emit LeaseCreated(leaseId, lease, msg.sender, p.arbitrator, p.monthlyRent, p.depositTotal);
+    }
+
+    /// @notice Stop new leases in an emergency, e.g. a bug found in the LeaseEscrow
+    ///         implementation. Existing leases are not affected: nobody can pause them.
+    function pause() external onlyOwner {
+        _pause();
+    }
+
+    /// @notice Allow new leases again.
+    function unpause() external onlyOwner {
+        _unpause();
     }
 
     /// @notice Number of leases created so far.

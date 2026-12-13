@@ -4,7 +4,7 @@ Goal: a tenant who thinks a move-out deduction is wrong disputes their part of t
 
 Source of the stories: the "Prior Art & Design Research" doc, sections *User stories → 3. Roommate swap* (US-17) and *6. Redemption and disputes* (US-23, US-24), and the *Platform admin (Could)* line.
 
-Status: planned 2026-12-13. All four decisions answered 2026-12-13 with the recommended options (see the log at the end).
+Status: T1 done 2026-12-13. All four decisions answered 2026-12-13 with the recommended options (see the log at the end).
 
 ## Stories in scope
 
@@ -139,7 +139,7 @@ event DisputeTimedOut(uint256 indexed id, address indexed tenant, uint256 amount
 
 ## Tasks, in order
 
-- [ ] **T1 Pause new leases (admin).** `Pausable` on `LeaseFactory`: `pause`, `unpause`, and `whenNotPaused` on `createLease`. Existing leases keep working while paused.
+- [x] **T1 Pause new leases (admin).** `Pausable` on `LeaseFactory`: `pause`, `unpause`, and `whenNotPaused` on `createLease`. Existing leases keep working while paused. Done 2026-12-13: only the owner can pause or unpause (`OwnableUnauthorizedAccount`). A paused factory reverts `createLease` with `EnforcedPause` and registers nothing. Pausing twice reverts `EnforcedPause`, and unpausing an unpaused factory reverts `ExpectedPause`. A lease created before the pause is funded, vacated and redeemed while the factory is paused. 6 tests in the new `test/Pause.ts`. Removing `whenNotPaused` fails one of them. Size: `LeaseFactory` 2,681 bytes (+353).
 - [ ] **T2 Dispute a deduction (US-23).** `DISPUTE_WINDOW`, the dispute types and storage, `disputeDeduction`, `collectDeductions` waits for the dispute window, the extended invariant.
 - [ ] **T3 Arbitrator ruling (US-24).** `resolveDispute` with the split check, payouts, settling, and a reentrancy test.
 - [ ] **T4 Dispute swap claims (US-17).** `Swap.disputed`, `disputeSwapClaims`, and `completeSwap` locking the disputed amount.
