@@ -295,6 +295,7 @@ describe("Disputes (US-17, US-23, US-24)", () => {
       await assertInvariant(lease);
 
       await assert.rejects(lease.connect(arbitrator).resolveDispute(0, usd("70.50"), usd("50")), /DisputeNotOpen/);
+      await assert.rejects(lease.connect(stranger).releaseDispute(0), /DisputeNotOpen/);
     });
 
     it("the whole amount can go to either side", async () => {
@@ -470,6 +471,55 @@ describe("Disputes (US-17, US-23, US-24)", () => {
     });
   });
 
+  // ───────── T5: the arbitrator doesn't decide ─────────
+
+  describe("Timeout: no ruling within 30 days", () => {
+    async function disputedLease() {
+      const lease = await vacatedLease();
+      await deduct(lease, usd("120.50"), SLOT1);
+      const receipt = await dispute(lease, t2, 0);
+      return { lease, deadline: (await blockTime(receipt)) + ARBITRATION_WINDOW };
+    }
+
+    it("before 30 days releaseDispute reverts; at 30 days anyone releases all of it to the tenant", async () => {
+      const { lease, deadline } = await disputedLease();
+      await nextBlockAt(deadline - 1n);
+      await assert.rejects(lease.connect(stranger).releaseDispute(0, GAS), /ArbitrationOpen/);
+
+      await nextBlockAt(deadline);
+      const before = await coins(t2);
+      const receipt = await (await lease.connect(stranger).releaseDispute(0)).wait();
+      assert.equal(await blockTime(receipt), deadline);
+      assert.equal((await coins(t2)) - before, usd("120.50"));
+      const [ev] = eventsNamed(lease, receipt, "DisputeTimedOut");
+      assert.deepEqual([ev.id, ev.tenant, ev.amount], [0n, t2.address, usd("120.50")]);
+
+      const d = await lease.disputes(0);
+      assert.deepEqual([d.status, d.toTenant], [TIMED_OUT, usd("120.50")]);
+      assert.equal(await lease.disputesLocked(), 0n);
+      await assertInvariant(lease);
+    });
+
+    it("a released dispute can't be resolved or released again", async () => {
+      const { lease, deadline } = await disputedLease();
+      await mineAt(deadline);
+      await (await lease.connect(t2).releaseDispute(0)).wait();
+      await assert.rejects(lease.connect(arbitrator).resolveDispute(0, usd("120.50"), 0n), /DisputeNotOpen/);
+      await assert.rejects(lease.connect(t2).releaseDispute(0), /DisputeNotOpen/);
+      await assert.rejects(lease.connect(t2).releaseDispute(1), /DisputeNotOpen/);
+    });
+
+    it("a timeout that empties the lease settles it", async () => {
+      const { lease, deadline } = await disputedLease();
+      await mineAt(deadline);
+      await redeemAll(lease); // nothing else is left to collect: the only line is disputed
+      assert.equal(await lease.state(), VACATED);
+      const receipt = await (await lease.connect(stranger).releaseDispute(0)).wait();
+      assert.equal(eventsNamed(lease, receipt, "LeaseSettled").length, 1);
+      assert.equal(await lease.state(), SETTLED);
+    });
+  });
+
   // ───────── Reentrancy on dispute payouts ─────────
 
   describe("a tenant contract can't re-enter while a dispute pays it", () => {
@@ -513,6 +563,15 @@ describe("Disputes (US-17, US-23, US-24)", () => {
       await (await coin.setHooked(attackerAddress, true)).wait();
       return { lease, attacker, attackerAddress, coin };
     }
+
+    it("re-entering releaseDispute while a timeout pays it is blocked", async () => {
+      const { lease, attacker, attackerAddress, coin } = await attackSetup();
+      await mineAt((await lease.disputes(0)).openedAt + ARBITRATION_WINDOW);
+      await (await attacker.setAttack(RELEASE_DISPUTE)).wait();
+      await assert.rejects(lease.connect(stranger).releaseDispute(0), /ReentrancyGuardReentrantCall/);
+      assert.equal((await lease.disputes(0)).status, OPEN);
+      assert.equal(await coin.balanceOf(attackerAddress), 0n);
+    });
 
     it("re-entering redeem while a ruling pays it is blocked", async () => {
       const { lease, attacker } = await attackSetup();

@@ -48,6 +48,7 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     ///         deduction; the landlord collects once it has passed (sprint 5, decision 1).
     uint64 public constant DISPUTE_WINDOW = 7 days;
     /// @notice How long the arbitrator has to decide a dispute once its amount is locked.
+    ///         After that, anyone can release the whole amount to the tenant (decision 4).
     uint64 public constant ARBITRATION_WINDOW = 30 days;
 
     // ───────────────────────────── Lease terms ─────────────────────────────
@@ -217,6 +218,8 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     event SwapDisputeLocked(uint256 indexed id, uint256 indexed slot, address indexed departing, uint256 amount);
     /// @notice The arbitrator split dispute `id`, and both parts were paid (US-24).
     event DisputeResolved(uint256 indexed id, address indexed tenant, uint256 toTenant, uint256 toLandlord);
+    /// @notice The arbitrator didn't decide dispute `id` in time; the tenant got all of it.
+    event DisputeTimedOut(uint256 indexed id, address indexed tenant, uint256 amount);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -274,6 +277,7 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error DisputeNotOpen(uint256 id);
     error SplitMismatch(uint256 toTenant, uint256 toLandlord, uint256 amount);
     error ArbitrationClosed();
+    error ArbitrationOpen(uint64 deadline);
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -814,6 +818,24 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         IERC20 coin = IERC20(address(stablecoin));
         if (toTenant != 0) coin.safeTransfer(tenant, toTenant);
         if (toLandlord != 0) coin.safeTransfer(landlord, toLandlord);
+    }
+
+    /// @notice Pay the whole locked amount of dispute `id` to the tenant, once the
+    ///         arbitrator has let ARBITRATION_WINDOW (30 days) pass without deciding.
+    ///         Anyone can call it. The landlord chose the arbitrator, so the landlord bears
+    ///         the risk of one who never acts.
+    function releaseDispute(uint256 id) external nonReentrant {
+        Dispute storage d = _disputeOpen(id);
+        uint64 deadline = d.openedAt + ARBITRATION_WINDOW;
+        if (block.timestamp < deadline) revert ArbitrationOpen(deadline);
+
+        address tenant = d.tenant;
+        uint256 amount = d.amount;
+        _closeDispute(d, DisputeStatus.TimedOut, amount);
+        emit DisputeTimedOut(id, tenant, amount);
+        _settleIfDone();
+
+        IERC20(address(stablecoin)).safeTransfer(tenant, amount);
     }
 
     /// @notice Take your deposit back once the deduction window has closed (US-21, US-22):

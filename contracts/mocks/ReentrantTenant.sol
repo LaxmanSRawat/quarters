@@ -11,13 +11,15 @@ interface ILease {
     function completeSwap(uint256 slot) external;
     function redeem() external;
     function collectDeductions() external;
+    function releaseDispute(uint256 id) external;
 }
 
 /// @notice Test-only malicious tenant. When the coin calls it back during a refund, it
 ///         tries to take the refund a second time. As the departing tenant of a swap, when
 ///         it is paid it tries to re-enter completeSwap, or to sell its old slot again.
 ///         At move-out it tries to redeem twice, or, as the landlord, to collect the
-///         deductions twice (sprint 4).
+///         deductions twice (sprint 4). Paid out of a dispute, it tries to release the
+///         same dispute again (sprint 5).
 contract ReentrantTenant {
     enum Attack {
         None,
@@ -26,7 +28,8 @@ contract ReentrantTenant {
         CompleteSwap,
         RequestSwap,
         Redeem,
-        CollectDeductions
+        CollectDeductions,
+        ReleaseDispute
     }
 
     ILease public immutable lease;
@@ -80,5 +83,6 @@ contract ReentrantTenant {
         else if (a == Attack.RequestSwap) lease.requestSwap(address(0xBEEF), 1_000_000e6); // a valid price: only the handover can stop it
         else if (a == Attack.Redeem) lease.redeem();
         else if (a == Attack.CollectDeductions) lease.collectDeductions();
+        else if (a == Attack.ReleaseDispute) lease.releaseDispute(0);
     }
 }
