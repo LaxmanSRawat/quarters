@@ -85,3 +85,31 @@ struct Deduction {
     uint120 applied; // what was charged: the sum of the parts, each rounded down to whole cents
     uint8 slots; // bitmask of the slots it applies to (bit i = slot i)
 }
+
+/// @notice What a dispute is about (sprint 5).
+enum DisputeKind {
+    Deduction, // the tenant's part of one move-out deduction line (US-23)
+    SwapClaims // damage claims against a departing share, locked when the swap completed (US-17)
+}
+
+/// @notice Where a dispute stands. Only an Open dispute holds money.
+enum DisputeStatus {
+    Open, // waiting for the arbitrator
+    Resolved, // the arbitrator split it (US-24)
+    TimedOut // the arbitrator didn't decide in time; the tenant got it all
+}
+
+/// @notice One locked amount waiting for the arbitrator (US-17, US-23, US-24). Dispute IDs
+///         count from 0 in the order the amounts were locked. Fits two storage slots.
+/// @dev The tenant's reason and evidence are only in the DeductionDisputed or
+///      SwapClaimsDisputed event.
+struct Dispute {
+    address tenant; // who gets the tenant side: the slot's tenant, or the departing tenant of a swap
+    uint64 openedAt; // when the amount was locked; the arbitrator decides before openedAt + ARBITRATION_WINDOW
+    uint8 slot; // the slot charged, or the slot that was swapped
+    DisputeKind kind;
+    DisputeStatus status;
+    uint96 amount; // locked, stablecoin base units
+    uint96 toTenant; // what the tenant got when it closed; the landlord got amount - toTenant
+    uint64 line; // the deduction line ID; 0 for swap claims
+}

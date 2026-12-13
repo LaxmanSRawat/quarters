@@ -4,7 +4,7 @@ Goal: a tenant who thinks a move-out deduction is wrong disputes their part of t
 
 Source of the stories: the "Prior Art & Design Research" doc, sections *User stories → 3. Roommate swap* (US-17) and *6. Redemption and disputes* (US-23, US-24), and the *Platform admin (Could)* line.
 
-Status: T1 done 2026-12-13. All four decisions answered 2026-12-13 with the recommended options (see the log at the end).
+Status: T1–T2 done 2026-12-13. All four decisions answered 2026-12-13 with the recommended options (see the log at the end).
 
 ## Stories in scope
 
@@ -140,7 +140,7 @@ event DisputeTimedOut(uint256 indexed id, address indexed tenant, uint256 amount
 ## Tasks, in order
 
 - [x] **T1 Pause new leases (admin).** `Pausable` on `LeaseFactory`: `pause`, `unpause`, and `whenNotPaused` on `createLease`. Existing leases keep working while paused. Done 2026-12-13: only the owner can pause or unpause (`OwnableUnauthorizedAccount`). A paused factory reverts `createLease` with `EnforcedPause` and registers nothing. Pausing twice reverts `EnforcedPause`, and unpausing an unpaused factory reverts `ExpectedPause`. A lease created before the pause is funded, vacated and redeemed while the factory is paused. 6 tests in the new `test/Pause.ts`. Removing `whenNotPaused` fails one of them. Size: `LeaseFactory` 2,681 bytes (+353).
-- [ ] **T2 Dispute a deduction (US-23).** `DISPUTE_WINDOW`, the dispute types and storage, `disputeDeduction`, `collectDeductions` waits for the dispute window, the extended invariant.
+- [x] **T2 Dispute a deduction (US-23).** `DISPUTE_WINDOW`, the dispute types and storage, `disputeDeduction`, `collectDeductions` waits for the dispute window, the extended invariant. Done 2026-12-13: `disputeDeduction(line, reason, evidenceHash, evidenceURI)` returns the dispute ID. The part is computed with the same `_part` and `_namedShares` helpers that `_chargeSlots` now uses, so filing and disputing can't round differently. An unknown line, a line that doesn't name the caller, and a part that rounded to 0 all revert `NothingToDispute`. A new public `disputesCloseAt()` (0 until vacated) is used by `disputeDeduction`, `collectDeductions` and the lens; an early `closeDeductions` brings it forward too. `collectDeductions` now reverts `DisputeWindowOpen(closesAt)` until then, so the move-out tests' `closeWindow` helper, their reentrancy setup and the move-out demo wait the extra 7 days before collecting. The sprint 4 timing test now checks both boundaries: redeem at `deductionsCloseAt`, collect at `disputesCloseAt`. 9 tests in the new `test/Disputes.ts`, checking the extended invariant. An off-by-one at the window, not taking the part out of `deductionsOwed`, skipping the slot check or the already-disputed check, or collecting at the old time each fails a test.
 - [ ] **T3 Arbitrator ruling (US-24).** `resolveDispute` with the split check, payouts, settling, and a reentrancy test.
 - [ ] **T4 Dispute swap claims (US-17).** `Swap.disputed`, `disputeSwapClaims`, and `completeSwap` locking the disputed amount.
 - [ ] **T5 Timeout (decision 4).** `ARBITRATION_WINDOW`, `releaseDispute`, and the arbitrator's deadline.

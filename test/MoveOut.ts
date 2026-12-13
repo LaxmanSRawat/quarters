@@ -102,9 +102,10 @@ describe("Move-out (US-19 to US-22)", () => {
   const tokens = (lease: any, who: any) => lease.balanceOf(who.address);
   const coins = (who: any) => usdc.balanceOf(who.address);
 
-  // Mine a block at the end of the deduction window, so redeem and collect are open.
+  // Mine a block at the end of the tenants' dispute window (sprint 5: 7 days after the
+  // deduction window), so redeem and collect are both open.
   async function closeWindow(lease: any) {
-    await nextBlockAt(await lease.deductionsCloseAt());
+    await nextBlockAt(await lease.disputesCloseAt());
     await ethers.provider.send("evm_mine", []);
   }
 
@@ -392,21 +393,30 @@ describe("Move-out (US-19 to US-22)", () => {
     await assert.rejects(lease.connect(landlord).collectDeductions(), /WrongState/);
   });
 
-  it("US-21: redeeming or collecting before the window closes reverts; at the close it works", async () => {
+  it("US-21: tenants redeem from the window's close; the landlord collects 7 days later (sprint 5)", async () => {
     const lease = await vacatedLease();
     await deduct(lease, usd("50"), SLOT0);
     const closeAt = await lease.deductionsCloseAt();
+    const collectAt = await lease.disputesCloseAt();
+    assert.equal(collectAt, closeAt + 7n * DAY);
     await assert.rejects(lease.connect(t1).redeem(), /DeductionWindowOpen/);
-    await assert.rejects(lease.connect(landlord).collectDeductions(), /DeductionWindowOpen/);
+    await assert.rejects(lease.connect(landlord).collectDeductions(), /DisputeWindowOpen/);
 
     await nextBlockAt(closeAt - 1n);
     await assert.rejects(lease.connect(t2).redeem(GAS), /DeductionWindowOpen/);
     assert.equal(await tokens(lease, t2), usd("450") / CENT);
 
     await nextBlockAt(closeAt);
-    const receipt = await (await lease.connect(landlord).collectDeductions()).wait();
+    const receipt = await (await lease.connect(t2).redeem()).wait();
     assert.equal(await blockTime(receipt), closeAt);
-    assert.equal(await redeem(lease, t2), usd("450"));
+    await assert.rejects(lease.connect(landlord).collectDeductions(), /DisputeWindowOpen/);
+
+    await nextBlockAt(collectAt - 1n);
+    await assert.rejects(lease.connect(landlord).collectDeductions(GAS), /DisputeWindowOpen/);
+    await nextBlockAt(collectAt);
+    const collect = await (await lease.connect(landlord).collectDeductions()).wait();
+    assert.equal(await blockTime(collect), collectAt);
+    assert.equal(eventsNamed(lease, collect, "DeductionsCollected")[0].amount, usd("50"));
   });
 
   it("US-21: if the landlord closes the window early, tenants redeem at once", async () => {
@@ -621,6 +631,7 @@ describe("Move-out (US-19 to US-22)", () => {
       await asLandlord("vacate");
       await asLandlord("fileDeduction", [usd("100"), SLOT0, "Broken door", evidence, ""]);
       await asLandlord("closeDeductions");
+      await closeWindow(lease); // the landlord collects after the dispute window (sprint 5)
       await (await coin.setHooked(attackerAddress, true)).wait();
       return { lease, attacker, attackerAddress };
     }

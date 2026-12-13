@@ -78,4 +78,5 @@ The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1`
 - Sprint 4, move-out and redemption (US-19 to US-22): [docs/plan/sprint-4-move-out.md](docs/plan/sprint-4-move-out.md)
 - Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
 - Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
+- Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
 - After the MVP (evidence locker, AI damage report): [docs/plan/backlog.md](docs/plan/backlog.md)

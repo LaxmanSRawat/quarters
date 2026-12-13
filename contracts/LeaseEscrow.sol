@@ -9,7 +9,9 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
-import {LeaseState, LeaseParams, SwapStatus, Swap, Deduction} from "./LeaseTypes.sol";
+import {
+    LeaseState, LeaseParams, SwapStatus, Swap, Deduction, Dispute, DisputeKind, DisputeStatus
+} from "./LeaseTypes.sol";
 
 /// @title LeaseEscrow
 /// @notice Holds one apartment's security deposit and enforces its terms. The contract is
@@ -42,6 +44,9 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     /// @notice How long the landlord has after move-out to file itemized deductions.
     // LAW: NY GOL § 7-108 (HSTPA 2019): itemized statement and refund within 14 days.
     uint64 public constant DEDUCTION_WINDOW = 14 days;
+    /// @notice How long after the deduction window closes tenants can still dispute a
+    ///         deduction; the landlord collects once it has passed (sprint 5, decision 1).
+    uint64 public constant DISPUTE_WINDOW = 7 days;
 
     // ───────────────────────────── Lease terms ─────────────────────────────
     // Set once in initialize and never changed afterwards. Clones can't have their own
@@ -61,7 +66,9 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     uint256 public depositTotal;
 
     /// @notice Stablecoin currently held for this lease (base units).
-    /// @dev Invariant: stablecoin.balanceOf(this) == fundedAmount == totalSupply() * CENT.
+    /// @dev Invariant: stablecoin.balanceOf(this) == fundedAmount
+    ///      == totalSupply() * CENT + deductionsOwed + disputesLocked.
+    ///      The last two terms are 0 until move-out and the first dispute.
     uint256 public fundedAmount;
     bytes32 public moveInReportHash;
     string public moveInReportURI;
@@ -96,7 +103,18 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     /// @notice Every itemized deduction, by line ID (US-20).
     Deduction[] public deductions;
     /// @notice Total charged to each slot across all lines; never above the slot's share.
+    ///         A disputed part stays in it: the tenant's tokens for it were burned at filing.
     mapping(uint256 slot => uint256) public deducted;
+
+    // ───────────────────────────── Disputes (sprint 5) ─────────────────────────────
+
+    /// @notice Every dispute, by ID (US-17, US-23, US-24).
+    Dispute[] public disputes;
+    /// @notice Money held in open disputes, out of reach of both sides until the arbitrator
+    ///         decides or the arbitration window runs out.
+    uint256 public disputesLocked;
+    /// @notice Deduction line ID => bitmask of the slots whose part of it is disputed.
+    mapping(uint256 line => uint8 slots) public disputedSlots;
 
     // ───────────────────────────── Events ─────────────────────────────
 
@@ -170,8 +188,23 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     event Redeemed(address indexed tenant, uint256 indexed slot, uint256 amount, uint256 deducted);
     /// @notice The landlord took every deduction charged (US-20).
     event DeductionsCollected(uint256 amount);
-    /// @notice Every coin has been paid out: tenants redeemed and deductions collected.
+    /// @notice Every coin has been paid out: tenants redeemed, deductions collected and
+    ///         disputes decided.
     event LeaseSettled();
+    /// @notice A tenant disputed their part of deduction `line` (US-23). `amount` is now
+    ///         locked for the arbitrator as dispute `id`; the landlord can't collect it.
+    /// @param evidenceHash SHA-256 of the tenant's evidence file; may be zero.
+    /// @param evidenceURI Where to fetch that file; may be empty.
+    event DeductionDisputed(
+        uint256 indexed id,
+        uint256 indexed line,
+        uint256 slot,
+        address indexed tenant,
+        uint256 amount,
+        string reason,
+        bytes32 evidenceHash,
+        string evidenceURI
+    );
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -218,6 +251,12 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error DeductionWindowOpen(uint64 deductionsCloseAt);
     error NothingToRedeem();
     error NothingToCollect();
+
+    // Disputes (sprint 5)
+    error DisputeWindowClosed();
+    error DisputeWindowOpen(uint64 disputesCloseAt);
+    error NothingToDispute();
+    error AlreadyDisputed();
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -673,6 +712,33 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         emit DeductionsClosed(closedAt);
     }
 
+    /// @notice Dispute your part of deduction `line` (US-23), until DISPUTE_WINDOW (7 days)
+    ///         after the deduction window closes. Your part is locked for the arbitrator,
+    ///         and the landlord can't collect it. Nothing else changes: you still redeem the
+    ///         rest of your share as usual, and the other tenants' parts of the line are
+    ///         theirs to dispute or not. The arbitrator splits the locked part between you
+    ///         and the landlord (US-24); if they don't decide within ARBITRATION_WINDOW (30
+    ///         days), it all comes back to you.
+    /// @param line The deduction line's ID.
+    /// @param reason Why the deduction is wrong; must not be empty.
+    /// @param evidenceHash SHA-256 of your evidence file; may be zero, e.g. when the move-in
+    ///        report already shows it.
+    /// @param evidenceURI Where your evidence file can be fetched; may be empty.
+    /// @return id The dispute's ID.
+    function disputeDeduction(
+        uint256 line,
+        string calldata reason,
+        bytes32 evidenceHash,
+        string calldata evidenceURI
+    ) external inState(LeaseState.Vacated) returns (uint256 id) {
+        if (block.timestamp >= disputesCloseAt()) revert DisputeWindowClosed();
+        if (bytes(reason).length == 0) revert EmptyDescription();
+        uint256 slot;
+        uint256 part;
+        (id, slot, part) = _lockLinePart(line);
+        emit DeductionDisputed(id, line, slot, msg.sender, part, reason, evidenceHash, evidenceURI);
+    }
+
     /// @notice Take your deposit back once the deduction window has closed (US-21, US-22):
     ///         your share minus the deductions charged to your slot. All your share tokens
     ///         are burned; since deductions already burned their part, you are paid one cent
@@ -695,10 +761,14 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         IERC20(address(stablecoin)).safeTransfer(msg.sender, amount);
     }
 
-    /// @notice Take every deduction charged to the tenants, once the deduction window has
-    ///         closed (US-20). Independent of the tenants: you don't wait for them to redeem.
+    /// @notice Take every deduction charged to the tenants that isn't disputed, once the
+    ///         tenants' dispute window has closed: DISPUTE_WINDOW (7 days) after the
+    ///         deduction window (US-20, sprint 5 decision 1). Independent of the tenants:
+    ///         you don't wait for them to redeem. Disputed parts reach you only through the
+    ///         arbitrator (US-24).
     function collectDeductions() external nonReentrant onlyLandlord inState(LeaseState.Vacated) {
-        _requireWindowClosed();
+        uint64 closeAt = disputesCloseAt();
+        if (block.timestamp < closeAt) revert DisputeWindowOpen(closeAt);
         uint256 amount = deductionsOwed;
         if (amount == 0) revert NothingToCollect();
 
@@ -713,6 +783,19 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     /// @notice Number of deduction lines filed; line IDs run from 0 to this minus 1.
     function deductionCount() external view returns (uint256) {
         return deductions.length;
+    }
+
+    /// @notice Number of disputes opened; dispute IDs run from 0 to this minus 1.
+    function disputeCount() external view returns (uint256) {
+        return disputes.length;
+    }
+
+    /// @notice End of the tenants' window to dispute deductions, and the time from which
+    ///         the landlord can collect: DISPUTE_WINDOW after deductionsCloseAt. 0 until
+    ///         the lease is vacated.
+    function disputesCloseAt() public view returns (uint64) {
+        uint64 closeAt = deductionsCloseAt;
+        return closeAt == 0 ? 0 : closeAt + DISPUTE_WINDOW;
     }
 
     // ───────────────────────────── Reads (US-04) ─────────────────────────────
@@ -783,14 +866,11 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     ///      part by burning that many share tokens. Returns the total charged.
     function _chargeSlots(uint256 id, uint256 amount, uint8 slots) private returns (uint256 applied) {
         uint256 count = _tenants.length;
-        uint256 named; // sum of the named slots' shares
-        for (uint256 i; i < count; ++i) {
-            if (slots & (1 << i) != 0) named += _shares[i];
-        }
+        uint256 named = _namedShares(slots);
         for (uint256 i; i < count; ++i) {
             if (slots & (1 << i) == 0) continue;
             uint256 share = _shares[i];
-            uint256 part = (amount * share / named) / CENT * CENT;
+            uint256 part = _part(amount, share, named);
             if (part == 0) continue;
             uint256 total = deducted[i] + part;
             if (total > share) revert DeductionsExceedShare(i, total, share);
@@ -800,6 +880,62 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
             _burn(tenant, part / CENT);
             emit DeductionCharged(id, i, tenant, part);
         }
+    }
+
+    /// @dev Sum of the shares of the slots in `slots`.
+    function _namedShares(uint8 slots) private view returns (uint256 named) {
+        uint256 count = _tenants.length;
+        for (uint256 i; i < count; ++i) {
+            if (slots & (1 << i) != 0) named += _shares[i];
+        }
+    }
+
+    /// @dev One slot's part of a deduction of `amount` split over `named` shares, rounded
+    ///      down to whole cents. Shares never change, so this gives the same part at
+    ///      filing (_chargeSlots) and at a dispute (_lockLinePart).
+    function _part(uint256 amount, uint256 share, uint256 named) private pure returns (uint256) {
+        return (amount * share / named) / CENT * CENT;
+    }
+
+    /// @dev Locks the caller's part of deduction `line` in a new dispute: the part leaves
+    ///      deductionsOwed, so the landlord can't collect it, and joins disputesLocked.
+    function _lockLinePart(uint256 line) private returns (uint256 id, uint256 slot, uint256 part) {
+        uint256 slotPlusOne = _slotPlusOne[msg.sender];
+        if (slotPlusOne == 0) revert NotTenant();
+        slot = slotPlusOne - 1;
+        if (line >= deductions.length) revert NothingToDispute();
+        Deduction memory d = deductions[line];
+        uint8 bit = uint8(1 << slot);
+        if (d.slots & bit == 0) revert NothingToDispute();
+        if (disputedSlots[line] & bit != 0) revert AlreadyDisputed();
+        part = _part(d.amount, _shares[slot], _namedShares(d.slots));
+        if (part == 0) revert NothingToDispute(); // rounded to 0 at filing: nothing was charged
+
+        disputedSlots[line] |= bit;
+        deductionsOwed -= part;
+        id = _openDispute(msg.sender, slot, DisputeKind.Deduction, line, part);
+    }
+
+    /// @dev Records a new open dispute holding `amount`, which must already be in the lease
+    ///      (or arrive in the same transaction), and adds it to disputesLocked.
+    function _openDispute(address tenant, uint256 slot, DisputeKind kind, uint256 line, uint256 amount)
+        private
+        returns (uint256 id)
+    {
+        id = disputes.length;
+        disputesLocked += amount;
+        disputes.push(
+            Dispute({
+                tenant: tenant,
+                openedAt: uint64(block.timestamp),
+                slot: uint8(slot),
+                kind: kind,
+                status: DisputeStatus.Open,
+                amount: SafeCast.toUint96(amount),
+                toTenant: 0,
+                line: uint64(line)
+            })
+        );
     }
 
     function _requireWindowClosed() private view {

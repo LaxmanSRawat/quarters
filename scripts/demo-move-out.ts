@@ -3,7 +3,8 @@
 //
 //   A. The landlord files two itemized deductions (one tenant, then one spread
 //      across all three by share), the 14-day window runs out, every tenant
-//      redeems and the landlord collects. Prints each tenant's itemized statement.
+//      redeems, and the landlord collects once the tenants' 7-day dispute window
+//      has passed (sprint 5). Prints each tenant's itemized statement.
 //   B. The landlord files nothing within 14 days, so every tenant redeems 100%
 //      (US-21): the NY GOL § 7-108 forfeiture rule.
 //
@@ -71,8 +72,8 @@ async function activeLease() {
   return lease;
 }
 
-// Every tenant redeems, then the landlord collects if anything is owed. Returns
-// what each tenant was paid.
+// Every tenant redeems, then the landlord collects if anything is owed, after the
+// tenants' dispute window (sprint 5). Returns what each tenant was paid.
 async function payOut(lease: any) {
   const paid: bigint[] = [];
   for (const tenant of tenants) {
@@ -81,7 +82,12 @@ async function payOut(lease: any) {
     paid.push((await usdc.balanceOf(tenant.address)) - before);
   }
   const owed = await lease.deductionsOwed();
-  if (owed > 0n) await send(lease.connect(landlord).collectDeductions());
+  if (owed > 0n) {
+    const now = BigInt((await ethers.provider.getBlock("latest"))!.timestamp);
+    const collectAt = await lease.disputesCloseAt();
+    if (now < collectAt) await skip(collectAt - now);
+    await send(lease.connect(landlord).collectDeductions());
+  }
   return { paid, collected: owed };
 }
 
