@@ -21,6 +21,12 @@ npm run node           # terminal 1: local chain at http://127.0.0.1:8545
 npm run deploy:local   # terminal 2: writes deployments/local.json
 ```
 
+Move-out demo (a fresh set on a throwaway chain): one lease with itemized deductions, where it prints each tenant's statement, and one where the landlord files nothing within 14 days, so every tenant gets 100% back. The script moves the chain's clock past the 14-day window.
+
+```sh
+npm run demo:move-out
+```
+
 ## Sepolia
 
 Deployed and verified on Etherscan on 2026-12-13 (addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract.
@@ -62,7 +68,7 @@ The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1`
 | `contracts/` | `LeaseFactory`, `LeaseEscrow` (each lease is a clone of one implementation), `LeaseLens` (read-only views such as `termsFor`), shared types, `MockUSDC` test stablecoin |
 | `test/` | Hardhat `node:test` tests |
 | `test-helpers/` | Deploy helpers shared by the tests |
-| `scripts/` | Deploy scripts |
+| `scripts/` | Deploy scripts and the move-out demo |
 | `docs/plan/` | Sprint plans per group of user stories |
 
 ## Plan
