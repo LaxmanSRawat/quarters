@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { deployFactory, deployClone } from "../test-helpers/deploy.js";
 import { getCreateAddress, parseUnits, ZeroHash } from "ethers";
 
 // Sprint 2, T4: refunds after the landlord cancels (US-25), and refunds can't be re-entered.
@@ -22,7 +23,7 @@ describe("Refunds after a cancel (US-25)", () => {
     ethers = connection.ethers;
     [, landlord, t1, t2, t3, arbitrator, stranger] = await ethers.getSigners();
     usdc = await ethers.deployContract("MockUSDC");
-    factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]);
+    factory = await deployFactory(ethers, await usdc.getAddress());
     for (const who of [t1, t2, t3]) await (await usdc.faucet(who.address, usd("10000"))).wait();
   });
 
@@ -148,15 +149,17 @@ describe("Refunds after a cancel (US-25)", () => {
     // A lease paid in HookCoin, where slot 0 is an attacker contract and slot 1 is t2.
     async function attackSetup() {
       // The attacker needs the lease address and the lease needs the attacker's, so
-      // predict the lease address from the deployer's next nonce.
+      // predict the lease address from the deployer's next nonce. The lease is a clone
+      // made outside the factory, because the factory only takes MockUSDC.
       const nonce = await ethers.provider.getTransactionCount(landlord.address);
       const attackerNonce = await ethers.provider.getTransactionCount(t3.address);
       const leaseAddress = getCreateAddress({ from: landlord.address, nonce });
       const attackerAddress = getCreateAddress({ from: t3.address, nonce: attackerNonce });
 
       const p = await params([attackerAddress, t2.address], [usd("600"), usd("400")], usd("1000"));
-      const lease = await ethers.deployContract("LeaseEscrow", [0n, landlord.address, await coin.getAddress(), p], landlord);
+      const lease = await deployClone(ethers, await factory.implementation(), landlord);
       assert.equal(await lease.getAddress(), leaseAddress);
+      await (await lease.initialize(0n, landlord.address, await coin.getAddress(), p)).wait();
       const attacker = await ethers.deployContract("ReentrantTenant", [leaseAddress, await coin.getAddress()], t3);
       assert.equal(await attacker.getAddress(), attackerAddress);
 

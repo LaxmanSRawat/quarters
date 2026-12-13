@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { deployFactory } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroHash } from "ethers";
 
 // Sprint 2, T1: the lease contract is its own share token (US-07), and it can't be
@@ -20,7 +21,7 @@ describe("Share token (US-07, US-11)", () => {
     ethers = connection.ethers;
     [, landlord, t1, t2, arbitrator, stranger] = await ethers.getSigners();
     const usdc = await ethers.deployContract("MockUSDC");
-    factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]);
+    factory = await deployFactory(ethers, await usdc.getAddress());
   });
 
   after(async () => {

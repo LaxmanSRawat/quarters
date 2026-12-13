@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { deployFactory } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroAddress, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 
 // Sprint 2, T2: tenants pay their shares and receive share tokens (US-06, US-07).
@@ -24,7 +25,7 @@ describe("Funding (US-06, US-07, US-08)", () => {
     ethers = connection.ethers;
     [, landlord, t1, t2, t3, arbitrator, stranger, newcomer] = await ethers.getSigners();
     usdc = await ethers.deployContract("MockUSDC");
-    factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]);
+    factory = await deployFactory(ethers, await usdc.getAddress());
     for (const who of [t1, t2, t3, stranger, newcomer, landlord, arbitrator]) {
       await (await usdc.faucet(who.address, usd("10000"))).wait();
     }

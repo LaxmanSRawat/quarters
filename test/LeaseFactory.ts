@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { deployFactory, deployClone, cloneRuntimeCode } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroAddress, ZeroHash } from "ethers";
 
 // T2: LeaseFactory creates and registers leases (US-01).
@@ -22,7 +23,7 @@ describe("LeaseFactory", () => {
     [admin, landlord, landlord2, t1, t2, t3, arbitrator] = await ethers.getSigners();
     const usdc = await ethers.deployContract("MockUSDC");
     usdcAddress = await usdc.getAddress();
-    factory = await ethers.deployContract("LeaseFactory", [usdcAddress]);
+    factory = await deployFactory(ethers, usdcAddress);
   });
 
   after(async () => {
@@ -61,8 +62,10 @@ describe("LeaseFactory", () => {
     assert.equal(await factory.leaseCount(), 0n);
   });
 
-  it("rejects a zero stablecoin", async () => {
-    await assert.rejects(ethers.deployContract("LeaseFactory", [ZeroAddress]), /ZeroAddress/);
+  it("rejects a zero stablecoin or implementation", async () => {
+    const implementation = await factory.implementation();
+    await assert.rejects(ethers.deployContract("LeaseFactory", [ZeroAddress, implementation]), /ZeroAddress/);
+    await assert.rejects(ethers.deployContract("LeaseFactory", [usdcAddress, ZeroAddress]), /ZeroAddress/);
   });
 
   it("US-01: createLease deploys a lease in Funding with the caller as landlord", async () => {
@@ -119,10 +122,53 @@ describe("LeaseFactory", () => {
   });
 
   it("isLease is false for addresses the factory didn't create", async () => {
-    // An escrow deployed directly, outside the factory, is not trusted.
-    const direct = await ethers.deployContract("LeaseEscrow", [99n, landlord.address, usdcAddress, await validParams()]);
+    // A clone made and initialized outside the factory is a working lease, but not trusted.
+    const direct = await deployClone(ethers, await factory.implementation(), landlord);
+    await (await direct.initialize(99n, landlord.address, usdcAddress, await validParams())).wait();
+    assert.equal(await direct.factory(), landlord.address);
     assert.equal(await factory.isLease(await direct.getAddress()), false);
     assert.equal(await factory.isLease(t1.address), false);
+  });
+
+  // ───────── Clones (sprint 3 T1) ─────────
+
+  it("each lease is a 45-byte EIP-1167 clone of the implementation", async () => {
+    const implementation = await factory.implementation();
+    assert.notEqual(implementation, ZeroAddress);
+    const ev = await create(landlord, await validParams());
+    assert.equal(await ethers.provider.getCode(ev.lease), cloneRuntimeCode(implementation));
+  });
+
+  it("the implementation can't be initialized", async () => {
+    const implementation = await ethers.getContractAt("LeaseEscrow", await factory.implementation());
+    await assert.rejects(
+      implementation.initialize(0n, landlord.address, usdcAddress, await validParams()),
+      /InvalidInitialization/,
+    );
+    assert.equal(await implementation.landlord(), ZeroAddress);
+  });
+
+  it("a lease can't be initialized a second time", async () => {
+    const ev = await create(landlord, await validParams());
+    const lease = await ethers.getContractAt("LeaseEscrow", ev.lease);
+    await assert.rejects(
+      lease.connect(t1).initialize(ev.leaseId, t1.address, usdcAddress, await validParams()),
+      /InvalidInitialization/,
+    );
+    assert.equal(await lease.landlord(), landlord.address);
+  });
+
+  it("leases don't share state through the implementation", async () => {
+    const a = await create(landlord, await validParams());
+    const b = await create(landlord2, await validParams({ monthlyRent: usd("2000") }));
+    const leaseA = await ethers.getContractAt("LeaseEscrow", a.lease);
+    const leaseB = await ethers.getContractAt("LeaseEscrow", b.lease);
+    assert.equal(await leaseA.landlord(), landlord.address);
+    assert.equal(await leaseB.landlord(), landlord2.address);
+    assert.equal(await leaseA.monthlyRent(), usd("1500"));
+    assert.equal(await leaseB.monthlyRent(), usd("2000"));
+    assert.equal(await leaseA.symbol(), `DEP${a.leaseId}`);
+    assert.equal(await leaseB.symbol(), `DEP${b.leaseId}`);
   });
 
   it("leaseAt reverts for an unknown ID", async () => {

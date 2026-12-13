@@ -2,19 +2,22 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
 import { parseUnits, ZeroAddress, ZeroHash, keccak256, toUtf8Bytes } from "ethers";
+import { deployClone } from "../test-helpers/deploy.js";
 
-// T1: LeaseEscrow constructor validation (US-01, US-02, US-03, US-05 at creation).
-// Escrows are deployed directly here; factory tests come with T2.
+// Sprint 1 T1: LeaseEscrow setup validation (US-01, US-02, US-03, US-05 at creation).
+// Each test initializes its own clone of the implementation directly, so it can pass
+// any landlord or coin; the factory path is tested in LeaseFactory.ts.
 
 const usd = (amount: string) => parseUnits(amount, 6); // "333.34" → 333_340_000n
 const DAY = 86_400n;
 const FUNDING = 0n; // LeaseState.Funding
 
-describe("LeaseEscrow constructor", () => {
+describe("LeaseEscrow initialize", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any;
   let usdcAddress: string;
+  let implementation: string;
 
   before(async () => {
     connection = await network.create();
@@ -22,6 +25,7 @@ describe("LeaseEscrow constructor", () => {
     [landlord, t1, t2, t3, arbitrator, stranger] = await ethers.getSigners();
     const usdc = await ethers.deployContract("MockUSDC");
     usdcAddress = await usdc.getAddress();
+    implementation = await (await ethers.deployContract("LeaseEscrow")).getAddress();
   });
 
   after(async () => {
@@ -45,8 +49,11 @@ describe("LeaseEscrow constructor", () => {
     };
   }
 
-  const deploy = async (params: object, leaseId = 1n, owner = landlord.address, coin = usdcAddress) =>
-    ethers.deployContract("LeaseEscrow", [leaseId, owner, coin, params]);
+  const deploy = async (params: object, leaseId = 1n, owner = landlord.address, coin = usdcAddress) => {
+    const lease = await deployClone(ethers, implementation, landlord);
+    await (await lease.initialize(leaseId, owner, coin, params)).wait();
+    return lease;
+  };
 
   // ───────── US-01: create a lease ─────────
 
@@ -58,7 +65,7 @@ describe("LeaseEscrow constructor", () => {
     assert.equal(await lease.state(), FUNDING);
     assert.equal(await lease.leaseId(), 7n);
     assert.equal(await lease.landlord(), landlord.address);
-    assert.equal(await lease.factory(), landlord.address); // direct deploy: deployer is the factory
+    assert.equal(await lease.factory(), landlord.address); // initialized directly: the caller is the factory
     assert.equal(await lease.stablecoin(), usdcAddress);
     assert.equal(await lease.monthlyRent(), usd("1500"));
     assert.equal(await lease.depositTotal(), usd("1500"));

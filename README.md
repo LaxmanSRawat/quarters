@@ -14,7 +14,7 @@ npm run compile
 npm test
 ```
 
-Deploy locally (MockUSDC, LeaseFactory and a sample 3-roommate lease, already funded and Active):
+Deploy locally (MockUSDC, the LeaseEscrow implementation, LeaseFactory and a sample 3-roommate lease, already funded and Active):
 
 ```sh
 npm run node           # terminal 1: local chain at http://127.0.0.1:8545
@@ -23,7 +23,7 @@ npm run deploy:local   # terminal 2: writes deployments/local.json
 
 ## Sepolia
 
-Deployed and verified on Etherscan (addresses in `deployments/sepolia.json`):
+Deployed and verified on Etherscan (addresses in `deployments/sepolia.json`). This is the set from before sprint 3 made leases EIP-1167 clones; it is replaced in sprint 3 T7.
 
 | Contract | Address |
 | --- | --- |
@@ -34,7 +34,7 @@ To deploy your own set, copy `.env.example` to `.env` (a test wallet's key, a Se
 
 ```sh
 npm run deploy:sepolia   # preflight, deploy, check, write deployments/sepolia.json, verify
-npm run verify:sepolia   # retry verification only; LEASE=<address> also verifies a lease
+npm run verify:sepolia   # retry verification only
 ```
 
 The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1` to replace it.
@@ -43,8 +43,9 @@ The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1`
 
 | Path | Contents |
 | --- | --- |
-| `contracts/` | `LeaseFactory`, `LeaseEscrow`, shared types, `MockUSDC` test stablecoin |
+| `contracts/` | `LeaseFactory`, `LeaseEscrow` (each lease is a clone of one implementation), shared types, `MockUSDC` test stablecoin |
 | `test/` | Hardhat `node:test` tests |
+| `test-helpers/` | Deploy helpers shared by the tests |
 | `scripts/` | Deploy scripts |
 | `docs/plan/` | Sprint plans per group of user stories |
 

@@ -6,8 +6,9 @@ import hre from "hardhat";
 // Sepolia and mainnet enforce but a test chain can be told to ignore.
 //   EIP-170:  deployed code ≤ 24,576 bytes. We stop at 22 KB to leave headroom.
 //   EIP-3860: deployment (init) code ≤ 49,152 bytes.
-// LeaseFactory carries LeaseEscrow's init code inside it, so it is the one to watch.
-// If this fails: switch to OpenZeppelin Clones (see docs/plan/sprint-2-funding.md).
+// Since sprint 3 T1, leases are EIP-1167 clones, so LeaseFactory no longer carries
+// LeaseEscrow's code and each contract has the whole budget to itself. LeaseEscrow is
+// now the one to watch as the swap, move-out and dispute code lands.
 
 const DEPLOYED_BUDGET = 22 * 1024;
 const INITCODE_LIMIT = 49_152;

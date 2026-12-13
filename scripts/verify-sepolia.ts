@@ -2,37 +2,29 @@
 //
 //   npm run verify:sepolia
 //
-// Lease contracts created through the factory are verified the same way; pass
-// one with LEASE=<address> (its constructor arguments are read from the chain).
+// Leases are EIP-1167 clones of the LeaseEscrow implementation (sprint 3 T1).
+// Etherscan shows each one as a proxy of the verified implementation, so there
+// is no per-lease verification.
 
 import hre from "hardhat";
 import { readFile } from "node:fs/promises";
 import { verifyAll, type VerifyTarget } from "./lib/verify.js";
 
 const record = JSON.parse(await readFile("deployments/sepolia.json", "utf8"));
+const { MockUSDC, LeaseEscrow, LeaseFactory } = record.contracts;
+if (!LeaseEscrow) {
+  throw new Error(
+    "deployments/sepolia.json is from before the clones refactor (no LeaseEscrow implementation). " +
+      "Those contracts are already verified; deploy the new set with REDEPLOY=1 npm run deploy:sepolia.",
+  );
+}
 const targets: VerifyTarget[] = [
-  { name: "MockUSDC", address: record.contracts.MockUSDC, constructorArgs: [] },
-  { name: "LeaseFactory", address: record.contracts.LeaseFactory, constructorArgs: [record.contracts.MockUSDC] },
+  { name: "MockUSDC", address: MockUSDC, constructorArgs: [] },
+  { name: "LeaseEscrow (implementation)", address: LeaseEscrow, constructorArgs: [] },
+  { name: "LeaseFactory", address: LeaseFactory, constructorArgs: [MockUSDC, LeaseEscrow] },
 ];
 
 const connection = await hre.network.create();
-if (process.env.LEASE) {
-  // Rebuild LeaseEscrow's constructor arguments from the factory's LeaseCreated
-  // event and the creation transaction's calldata.
-  const { ethers } = connection;
-  const factory = await ethers.getContractAt("LeaseFactory", record.contracts.LeaseFactory);
-  const events = await factory.queryFilter(factory.filters.LeaseCreated(undefined, process.env.LEASE), record.deployBlock);
-  if (events.length !== 1) throw new Error(`${process.env.LEASE} was not created by this factory.`);
-  const tx = await ethers.provider.getTransaction(events[0].transactionHash);
-  const [p] = factory.interface.decodeFunctionData("createLease", tx!.data);
-  const { leaseId, landlord } = events[0].args;
-  targets.push({
-    name: `LeaseEscrow #${leaseId}`,
-    address: process.env.LEASE,
-    constructorArgs: [leaseId, landlord, record.contracts.MockUSDC, p.toArray(true)],
-  });
-}
-
 const ok = await verifyAll(hre, targets);
 await connection.close();
 if (!ok) process.exitCode = 1;

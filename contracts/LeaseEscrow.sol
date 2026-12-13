@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.28;
 
-import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
+import {Initializable} from "@openzeppelin/contracts-upgradeable/proxy/utils/Initializable.sol";
+import {ERC20Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Metadata.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
-import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 import {LeaseState, LeaseParams, LeaseTerms} from "./LeaseTypes.sol";
 
@@ -13,12 +14,18 @@ import {LeaseState, LeaseParams, LeaseTerms} from "./LeaseTypes.sol";
 /// @notice Holds one apartment's security deposit and enforces its terms. The contract is
 ///         also the lease's share token: an ERC-20 with 2 decimals, so 1 unit = $0.01 and a
 ///         $600 share shows as 600.00 in a wallet (US-07).
-/// @dev The constructor validates every lease-setup rule (US-01, US-02, US-03), so any
-///      escrow enforces them no matter who deploys it. Use leases registered by the
-///      LeaseFactory; `factory` records the deployer so the UI can check that.
+/// @dev Deployed once as an implementation; each lease is an EIP-1167 clone of it that the
+///      LeaseFactory creates and initializes in one transaction. A clone is not an
+///      upgradeable proxy: it has no admin, and its code can never change. The
+///      implementation itself can't be initialized (its constructor disables that).
+///      `initialize` validates every lease-setup rule (US-01, US-02, US-03), so any clone
+///      enforces them no matter who creates it. Use leases registered by the LeaseFactory;
+///      `factory` records who initialized the lease so the UI can check that.
 ///      Share tokens can't be transferred or approved (US-11); only this contract's own
 ///      mint, burn and (sprint 3) swap paths move them.
-contract LeaseEscrow is ERC20, ReentrancyGuard {
+///      The reentrancy guard uses transient storage (EIP-1153), so it needs no setup in a
+///      clone.
+contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransient {
     using SafeERC20 for IERC20;
 
     // ───────────────────────────── Constants ─────────────────────────────
@@ -36,25 +43,27 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
     uint64 public constant DEDUCTION_WINDOW = 14 days;
 
     // ───────────────────────────── Lease terms ─────────────────────────────
+    // Set once in initialize and never changed afterwards. Clones can't have their own
+    // immutables, so these are storage, ordered so the small fields share slots.
 
-    address public immutable factory;
-    uint256 public immutable leaseId;
-    address public immutable landlord;
-    address public immutable arbitrator;
-    IERC20Metadata public immutable stablecoin;
-    uint256 public immutable monthlyRent;
-    uint256 public immutable depositTotal;
-    uint64 public immutable fundingDeadline;
-    uint64 public immutable leaseEnd;
-
+    address public factory;
+    uint64 public fundingDeadline;
+    address public landlord;
+    uint64 public leaseEnd;
+    address public arbitrator;
     LeaseState public state;
+    /// @notice Set at the first deposit and never cleared: the report can't change after that.
+    bool public reportLocked;
+    IERC20Metadata public stablecoin;
+    uint256 public leaseId;
+    uint256 public monthlyRent;
+    uint256 public depositTotal;
+
     /// @notice Stablecoin currently held for this lease (base units).
     /// @dev Invariant: stablecoin.balanceOf(this) == fundedAmount == totalSupply() * CENT.
     uint256 public fundedAmount;
     bytes32 public moveInReportHash;
     string public moveInReportURI;
-    /// @notice Set at the first deposit and never cleared: the report can't change after that.
-    bool public reportLocked;
 
     /// @dev Slot i holds a tenant and the share fixed for that slot. A slot's share never
     ///      changes; its tenant can be replaced only after a walk-away (US-26).
@@ -127,16 +136,26 @@ contract LeaseEscrow is ERC20, ReentrancyGuard {
 
     // ───────────────────────────── Setup ─────────────────────────────
 
-    /// @param leaseId_ ID assigned by the factory (later also the share-token ID).
+    /// @dev Locks the implementation, so only clones can be initialized.
+    constructor() {
+        _disableInitializers();
+    }
+
+    /// @notice Set up a new lease. Runs once per clone; a second call reverts
+    ///         `InvalidInitialization`. The factory calls it in the same transaction that
+    ///         creates the clone, so nobody can initialize a factory lease first.
+    /// @param leaseId_ ID assigned by the factory; also names the share token.
     /// @param landlord_ The lease creator; the factory passes its caller.
     /// @param stablecoin_ Deposit currency; must have 6 decimals.
     /// @param p Lease terms; see LeaseParams.
-    constructor(uint256 leaseId_, address landlord_, address stablecoin_, LeaseParams memory p)
-        ERC20(
+    function initialize(uint256 leaseId_, address landlord_, address stablecoin_, LeaseParams calldata p)
+        external
+        initializer
+    {
+        __ERC20_init(
             string.concat("Lease #", Strings.toString(leaseId_), " Deposit Share"),
             string.concat("DEP", Strings.toString(leaseId_))
-        )
-    {
+        );
         if (landlord_ == address(0) || stablecoin_ == address(0)) revert ZeroAddress();
         uint8 coinDecimals = IERC20Metadata(stablecoin_).decimals();
         if (coinDecimals != STABLECOIN_DECIMALS) revert UnsupportedStablecoin(coinDecimals);

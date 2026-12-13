@@ -1,5 +1,8 @@
-// Sepolia deploy (sprint 2, T8): MockUSDC + LeaseFactory, then Etherscan
-// verification.
+// Sepolia deploy (sprint 2 T8, sprint 3 T1): MockUSDC, the LeaseEscrow
+// implementation and LeaseFactory, then Etherscan verification. Leases the
+// factory creates are EIP-1167 clones of the implementation; Etherscan treats
+// them as proxies of the verified implementation, so they aren't verified one
+// by one.
 //
 //   npm run deploy:sepolia     # deploy, check, write deployments/sepolia.json, verify
 //   npm run verify:sepolia     # retry verification only, from deployments/sepolia.json
@@ -15,7 +18,7 @@
 // Set REDEPLOY=1 to deploy a fresh set anyway.
 
 import hre from "hardhat";
-import { formatEther, parseUnits } from "ethers";
+import { formatEther, parseUnits, ZeroAddress } from "ethers";
 import { existsSync } from "node:fs";
 import { mkdir, writeFile, rename } from "node:fs/promises";
 import { verifyAll } from "./lib/verify.js";
@@ -45,13 +48,15 @@ if (chainId !== SEPOLIA_CHAIN_ID) {
 const [deployer] = await ethers.getSigners();
 const balance = await ethers.provider.getBalance(deployer.address);
 
-// Estimate the cost of both deployments at the current fee, with 2x headroom.
+// Estimate the cost of the three deployments at the current fee, with 2x headroom.
 const usdcFactory = await ethers.getContractFactory("MockUSDC");
+const escrowFactory = await ethers.getContractFactory("LeaseEscrow");
 const leaseFactoryFactory = await ethers.getContractFactory("LeaseFactory");
 const placeholder = deployer.address; // any nonzero address; only gas matters here
 const gas =
   (await ethers.provider.estimateGas(await usdcFactory.getDeployTransaction())) +
-  (await ethers.provider.estimateGas(await leaseFactoryFactory.getDeployTransaction(placeholder)));
+  (await ethers.provider.estimateGas(await escrowFactory.getDeployTransaction())) +
+  (await ethers.provider.estimateGas(await leaseFactoryFactory.getDeployTransaction(placeholder, placeholder)));
 const fee = await ethers.provider.getFeeData();
 const perGas = fee.maxFeePerGas ?? fee.gasPrice ?? parseUnits("50", "gwei");
 const needed = gas * perGas * 2n;
@@ -71,18 +76,26 @@ console.log(`MockUSDC      tx ${usdc.deploymentTransaction()!.hash}`);
 await usdc.deploymentTransaction()!.wait(CONFIRMATIONS);
 const usdcAddress = await usdc.getAddress();
 
-const factory = await leaseFactoryFactory.deploy(usdcAddress);
+const implementation = await escrowFactory.deploy();
+console.log(`LeaseEscrow   tx ${implementation.deploymentTransaction()!.hash}`);
+await implementation.deploymentTransaction()!.wait(CONFIRMATIONS);
+const implementationAddress = await implementation.getAddress();
+
+const factory = await leaseFactoryFactory.deploy(usdcAddress, implementationAddress);
 console.log(`LeaseFactory  tx ${factory.deploymentTransaction()!.hash}`);
 const factoryReceipt = await factory.deploymentTransaction()!.wait(CONFIRMATIONS);
 const factoryAddress = await factory.getAddress();
 
 console.log(`MockUSDC      ${usdcAddress}`);
+console.log(`LeaseEscrow   ${implementationAddress}  (implementation)`);
 console.log(`LeaseFactory  ${factoryAddress}  (owner ${deployer.address})`);
 
 // ---- Check the deployment before recording it ----
 
 const checks: [string, unknown, unknown][] = [
   ["factory stablecoin is MockUSDC", await factory.stablecoin(), usdcAddress],
+  ["factory clones the implementation", await factory.implementation(), implementationAddress],
+  ["implementation is locked (no landlord)", await implementation.landlord(), ZeroAddress],
   ["factory owner is the deployer", await factory.owner(), deployer.address],
   ["factory has no leases yet", await factory.leaseCount(), 0n],
   ["MockUSDC has 6 decimals", await usdc.decimals(), 6n],
@@ -99,7 +112,7 @@ const record = {
   chainId: Number(chainId),
   deployedAt: new Date().toISOString(),
   deployBlock: factoryReceipt!.blockNumber,
-  contracts: { MockUSDC: usdcAddress, LeaseFactory: factoryAddress },
+  contracts: { MockUSDC: usdcAddress, LeaseEscrow: implementationAddress, LeaseFactory: factoryAddress },
   admin: deployer.address,
 };
 await mkdir("deployments", { recursive: true });
@@ -111,7 +124,8 @@ console.log(`Wrote ${RECORD}`);
 
 const verified = await verifyAll(hre, [
   { name: "MockUSDC", address: usdcAddress, constructorArgs: [] },
-  { name: "LeaseFactory", address: factoryAddress, constructorArgs: [usdcAddress] },
+  { name: "LeaseEscrow (implementation)", address: implementationAddress, constructorArgs: [] },
+  { name: "LeaseFactory", address: factoryAddress, constructorArgs: [usdcAddress, implementationAddress] },
 ]);
 if (!verified) console.error("Deployed, but verification failed. Retry with: npm run verify:sepolia");
 

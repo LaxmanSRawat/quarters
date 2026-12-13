@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { deployFactory } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 
 // T4: the landlord attaches a move-in condition report hash (US-05).
@@ -21,7 +22,7 @@ describe("LeaseEscrow move-in report (US-05)", () => {
     ethers = connection.ethers;
     [, landlord, t1, t2, arbitrator, stranger] = await ethers.getSigners();
     const usdc = await ethers.deployContract("MockUSDC");
-    factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]);
+    factory = await deployFactory(ethers, await usdc.getAddress());
   });
 
   after(async () => {

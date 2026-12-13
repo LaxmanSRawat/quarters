@@ -1,5 +1,6 @@
-// Local deploy: MockUSDC + LeaseFactory + one sample lease, fully funded by
-// its three tenants so it starts Active (sprint 1 T6, sprint 2 T9).
+// Local deploy: MockUSDC, the LeaseEscrow implementation, LeaseFactory and one
+// sample lease (a clone of the implementation), fully funded by its three
+// tenants so it starts Active (sprint 1 T6, sprint 2 T9, sprint 3 T1).
 //
 //   npm run node            # terminal 1: local chain on http://127.0.0.1:8545
 //   npm run deploy:local    # terminal 2: deploy and write deployments/local.json
@@ -28,9 +29,13 @@ const [admin, landlord, t1, t2, t3, arbitrator] = await ethers.getSigners();
 
 const usdc = await ethers.deployContract("MockUSDC");
 await usdc.waitForDeployment();
-const factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]);
+const implementation = await ethers.deployContract("LeaseEscrow");
+await implementation.waitForDeployment();
+const implementationAddress = await implementation.getAddress();
+const factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress(), implementationAddress]);
 await factory.waitForDeployment();
 console.log(`MockUSDC      ${await usdc.getAddress()}`);
+console.log(`LeaseEscrow   ${implementationAddress}  (implementation)`);
 console.log(`LeaseFactory  ${await factory.getAddress()}  (owner ${admin.address})`);
 
 // Test funds for the tenants to pay their shares from.
@@ -52,9 +57,9 @@ const params = {
   moveInReportURI: "",
 };
 const { leaseId, lease: leaseAddress } = await factory.connect(landlord).createLease.staticCall(params);
-await (await factory.connect(landlord).createLease(params)).wait();
+const createReceipt = await (await factory.connect(landlord).createLease(params)).wait();
 const lease = await ethers.getContractAt("LeaseEscrow", leaseAddress);
-console.log(`Sample lease  ${leaseAddress}  (id ${leaseId})`);
+console.log(`Sample lease  ${leaseAddress}  (id ${leaseId}, ${createReceipt!.gasUsed} gas to create)`);
 
 // Each tenant approves the lease for their share, then pays it (US-06). The
 // last payment activates the lease (US-08).
@@ -68,6 +73,8 @@ console.log("Sample lease  funded by all 3 tenants");
 const terms = await lease.termsFor(t1.address);
 const checks: [string, unknown, unknown][] = [
   ["factory registers the lease", await factory.isLease(leaseAddress), true],
+  ["factory clones the implementation", await factory.implementation(), implementationAddress],
+  ["sample lease is a 45-byte clone", (await ethers.provider.getCode(leaseAddress)).length, 2 + 45 * 2],
   ["lease is Active", terms.state, 1n],
   ["lease holds the full deposit", await usdc.balanceOf(leaseAddress), usd("1500")],
   ["funded amount", terms.fundedAmount, usd("1500")],
@@ -88,7 +95,11 @@ console.log(`All ${checks.length} post-deployment checks passed.`);
 const record = {
   chainId: Number(chainId),
   deployedAt: new Date().toISOString(),
-  contracts: { MockUSDC: await usdc.getAddress(), LeaseFactory: await factory.getAddress() },
+  contracts: {
+    MockUSDC: await usdc.getAddress(),
+    LeaseEscrow: implementationAddress,
+    LeaseFactory: await factory.getAddress(),
+  },
   sampleLease: { leaseId: Number(leaseId), address: leaseAddress },
   accounts: {
     admin: admin.address,

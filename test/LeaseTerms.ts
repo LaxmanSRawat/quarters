@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { deployFactory, deployClone } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroHash, keccak256, toUtf8Bytes } from "ethers";
 
 // T3: a tenant can review the lease terms before paying (US-04).
@@ -14,6 +15,7 @@ describe("LeaseEscrow terms (US-04)", () => {
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any;
   let usdcAddress: string;
+  let implementation: string;
   let lease: any;
   let params: any;
   const reportHash = keccak256(toUtf8Bytes("move-in report v1"));
@@ -24,7 +26,8 @@ describe("LeaseEscrow terms (US-04)", () => {
     [, landlord, t1, t2, t3, arbitrator, stranger] = await ethers.getSigners();
     const usdc = await ethers.deployContract("MockUSDC");
     usdcAddress = await usdc.getAddress();
-    const factory = await ethers.deployContract("LeaseFactory", [usdcAddress]);
+    const factory = await deployFactory(ethers, usdcAddress);
+    implementation = await factory.implementation();
 
     // $1,000 split 333.34 / 333.33 / 333.33, with a move-in report attached.
     const now = BigInt((await ethers.provider.getBlock("latest"))!.timestamp);
@@ -98,12 +101,10 @@ describe("LeaseEscrow terms (US-04)", () => {
   });
 
   it("a lease created without a report shows an empty hash and URI", async () => {
-    const direct = await ethers.deployContract("LeaseEscrow", [
-      5n,
-      landlord.address,
-      usdcAddress,
-      { ...params, moveInReportHash: ZeroHash, moveInReportURI: "" },
-    ]);
+    const direct = await deployClone(ethers, implementation, landlord);
+    await (
+      await direct.initialize(5n, landlord.address, usdcAddress, { ...params, moveInReportHash: ZeroHash, moveInReportURI: "" })
+    ).wait();
     const t = await direct.termsFor(t1.address);
     assert.equal(t.moveInReportHash, ZeroHash);
     assert.equal(t.moveInReportURI, "");

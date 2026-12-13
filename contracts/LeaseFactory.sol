@@ -2,17 +2,24 @@
 pragma solidity ^0.8.28;
 
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {LeaseEscrow} from "./LeaseEscrow.sol";
 import {LeaseParams} from "./LeaseTypes.sol";
 
 /// @title LeaseFactory
 /// @notice Creates one LeaseEscrow per apartment lease and keeps the list of genuine leases.
-/// @dev The owner is the platform admin. Lease rules are checked in the LeaseEscrow
-///      constructor, so a lease that breaks them is never deployed or registered.
+/// @dev Each lease is an EIP-1167 clone of one LeaseEscrow implementation (45 bytes of
+///      code that forwards every call to it), created and initialized in one transaction.
+///      The factory never carries LeaseEscrow's code, so neither contract crowds the
+///      other's size limit, and a new lease costs far less gas than a full deployment.
+///      The owner is the platform admin. Lease rules are checked in LeaseEscrow.initialize,
+///      so a lease that breaks them is never created or registered.
 ///      The UI should trust only leases for which `isLease` is true.
 contract LeaseFactory is Ownable {
     /// @notice Deposit currency for every lease this factory creates.
     address public immutable stablecoin;
+    /// @notice The LeaseEscrow every lease is a clone of.
+    address public immutable implementation;
 
     address[] internal _leases;
     mapping(address => bool) public isLease;
@@ -32,18 +39,21 @@ contract LeaseFactory is Ownable {
     error UnknownLease(uint256 leaseId);
 
     /// @param stablecoin_ Deposit currency (6 decimals; each lease checks this).
-    constructor(address stablecoin_) Ownable(msg.sender) {
-        if (stablecoin_ == address(0)) revert ZeroAddress();
+    /// @param implementation_ A deployed LeaseEscrow, used only as the code for clones.
+    constructor(address stablecoin_, address implementation_) Ownable(msg.sender) {
+        if (stablecoin_ == address(0) || implementation_ == address(0)) revert ZeroAddress();
         stablecoin = stablecoin_;
+        implementation = implementation_;
     }
 
     /// @notice Create a lease with the caller as landlord (US-01). It starts in Funding.
     /// @param p Lease terms; reverts with the LeaseEscrow error for any rule it breaks.
     /// @return leaseId The new lease's ID, counting from 0.
-    /// @return lease The new LeaseEscrow's address.
+    /// @return lease The new lease's address (a clone of `implementation`).
     function createLease(LeaseParams calldata p) external returns (uint256 leaseId, address lease) {
         leaseId = _leases.length;
-        lease = address(new LeaseEscrow(leaseId, msg.sender, stablecoin, p));
+        lease = Clones.clone(implementation);
+        LeaseEscrow(lease).initialize(leaseId, msg.sender, stablecoin, p);
 
         _leases.push(lease);
         isLease[lease] = true;

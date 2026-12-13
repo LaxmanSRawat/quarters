@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { deployFactory } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroAddress, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 
 // T4b: backing out before full funding, no-money path (US-25, US-26).
@@ -22,7 +23,7 @@ describe("Cancel and walk-away (US-25, US-26)", () => {
     ethers = connection.ethers;
     [, landlord, t1, t2, t3, arbitrator, stranger, newcomer] = await ethers.getSigners();
     const usdc = await ethers.deployContract("MockUSDC");
-    factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]);
+    factory = await deployFactory(ethers, await usdc.getAddress());
   });
 
   after(async () => {

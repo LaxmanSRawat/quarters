@@ -1,6 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
+import { deployFactory } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroHash } from "ethers";
 
 // Sprint 2, T5: refunds after a missed funding deadline (US-09).
@@ -25,7 +26,7 @@ describe("Missed funding deadline (US-09)", () => {
     ethers = connection.ethers;
     [admin, landlord, t1, t2, t3, arbitrator, stranger, newcomer] = await ethers.getSigners();
     usdc = await ethers.deployContract("MockUSDC");
-    factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress()]); // owner = admin
+    factory = await deployFactory(ethers, await usdc.getAddress()); // owner = admin
     for (const who of [t1, t2, t3]) await (await usdc.faucet(who.address, usd("10000"))).wait();
   });
 
