@@ -5,14 +5,17 @@ import { deployFactory } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroAddress, ZeroHash } from "ethers";
 
 // Sprint 3: roommate swap. T2: a tenant requests a swap (US-12) and can cancel it (US-18).
+// T3: the landlord approves or rejects it (US-13); approval opens the claim window.
 
 const usd = (amount: string) => parseUnits(amount, 6);
 const DAY = 86_400n;
 const CENT = 10_000n;
 const NONE = 0n; // SwapStatus.None
 const REQUESTED = 1n; // SwapStatus.Requested
+const APPROVED = 2n; // SwapStatus.Approved
+const CLAIM_WINDOW = 3n * DAY;
 
-describe("Roommate swap (US-12, US-18)", () => {
+describe("Roommate swap (US-12, US-13, US-18)", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any, newcomer: any, newcomer2: any;
@@ -24,7 +27,6 @@ describe("Roommate swap (US-12, US-18)", () => {
     [, landlord, t1, t2, t3, arbitrator, stranger, newcomer, newcomer2] = await ethers.getSigners();
     usdc = await ethers.deployContract("MockUSDC");
     factory = await deployFactory(ethers, await usdc.getAddress());
-    for (const who of [t1, t2, t3]) await (await usdc.faucet(who.address, usd("10000"))).wait();
   });
 
   after(async () => {
@@ -50,11 +52,14 @@ describe("Roommate swap (US-12, US-18)", () => {
     return ethers.getContractAt("LeaseEscrow", lease);
   }
 
-  // The same lease, fully funded, so it is Active and swaps are open.
+  // The same lease, fully funded, so it is Active and swaps are open. Each tenant gets
+  // their share from the faucet first, since every test pays into a new lease.
   async function activeLease() {
     const lease = await createLease();
     for (const tenant of [t1, t2, t3]) {
-      await (await usdc.connect(tenant).approve(await lease.getAddress(), await lease.shareOf(tenant.address))).wait();
+      const share = await lease.shareOf(tenant.address);
+      await (await usdc.faucet(tenant.address, share)).wait();
+      await (await usdc.connect(tenant).approve(await lease.getAddress(), share)).wait();
       await (await lease.connect(tenant).fund()).wait();
     }
     return lease;
@@ -79,6 +84,12 @@ describe("Roommate swap (US-12, US-18)", () => {
       })
       .filter((e: any) => e?.name === name)
       .map((e: any) => e.args);
+  }
+
+  // Mine a block at `timestamp`, so views and the next transaction see that time.
+  async function goTo(timestamp: bigint) {
+    await ethers.provider.send("evm_setNextBlockTimestamp", [Number(timestamp)]);
+    await ethers.provider.send("evm_mine", []);
   }
 
   const request = async (lease: any, tenant: any, incoming: any, price: bigint) =>
@@ -212,5 +223,97 @@ describe("Roommate swap (US-12, US-18)", () => {
     await request(lease, t1, newcomer, usd("600"));
     await (await lease.connect(t1).cancelSwap(0)).wait();
     await assert.rejects(lease.connect(t1).cancelSwap(0), /WrongSwapStatus/);
+  });
+
+  // ───────── US-13: landlord approves or rejects ─────────
+
+  const approve = async (lease: any, slot: number) => (await lease.connect(landlord).approveSwap(slot)).wait();
+
+  it("US-13: the landlord approves; the claim window opens for 3 days", async () => {
+    const lease = await activeLease();
+    await request(lease, t1, newcomer, usd("600"));
+    const receipt = await approve(lease, 0);
+    const approvedAt = BigInt((await ethers.provider.getBlock(receipt.blockNumber))!.timestamp);
+
+    const s = await lease.swapOf(0);
+    assert.equal(s.status, APPROVED);
+    assert.equal(s.claimsCloseAt, approvedAt + CLAIM_WINDOW);
+    assert.equal(s.incoming, newcomer.address);
+    assert.equal(s.price, usd("600"));
+
+    const [ev] = eventsNamed(lease, receipt, "SwapApproved");
+    assert.equal(ev.slot, 0n);
+    assert.equal(ev.claimsCloseAt, approvedAt + CLAIM_WINDOW);
+  });
+
+  it("US-13: approval moves no money and no tokens; the departing tenant is still the tenant", async () => {
+    const lease = await activeLease();
+    await request(lease, t1, newcomer, usd("600"));
+    await approve(lease, 0);
+    assert.equal(await lease.isTenant(t1.address), true);
+    assert.equal(await lease.isTenant(newcomer.address), false);
+    assert.equal(await lease.balanceOf(t1.address), 60_000n);
+    await assertInvariant(lease);
+  });
+
+  it("US-13: only the landlord can approve or reject", async () => {
+    const lease = await activeLease();
+    await request(lease, t1, newcomer, usd("600"));
+    for (const who of [t1, t2, newcomer, arbitrator, stranger]) {
+      await assert.rejects(lease.connect(who).approveSwap(0), /NotLandlord/);
+      await assert.rejects(lease.connect(who).rejectSwap(0), /NotLandlord/);
+    }
+    assert.equal((await lease.swapOf(0)).status, REQUESTED);
+  });
+
+  it("US-13: the landlord rejects; the request is gone and the tenant can ask again", async () => {
+    const lease = await activeLease();
+    await request(lease, t1, newcomer, usd("600"));
+    const receipt = await (await lease.connect(landlord).rejectSwap(0)).wait();
+
+    assert.deepEqual(
+      eventsNamed(lease, receipt, "SwapRejected").map((e: any) => e.slot),
+      [0n],
+    );
+    assert.equal((await lease.swapOf(0)).status, NONE);
+    // The same replacement can be named again, by this slot or another.
+    await request(lease, t1, newcomer, usd("625"));
+    assert.equal((await lease.swapOf(0)).price, usd("625"));
+  });
+
+  it("US-13: only a requested swap can be approved or rejected", async () => {
+    const lease = await activeLease();
+    // No swap on the slot (and no such slot).
+    await assert.rejects(lease.connect(landlord).approveSwap(0), /WrongSwapStatus/);
+    await assert.rejects(lease.connect(landlord).rejectSwap(0), /WrongSwapStatus/);
+    await assert.rejects(lease.connect(landlord).approveSwap(9), /WrongSwapStatus/);
+
+    // Already approved: no second approval, and no rejection after approval.
+    await request(lease, t1, newcomer, usd("600"));
+    await approve(lease, 0);
+    await assert.rejects(lease.connect(landlord).approveSwap(0), /WrongSwapStatus/);
+    await assert.rejects(lease.connect(landlord).rejectSwap(0), /WrongSwapStatus/);
+    assert.equal((await lease.swapOf(0)).status, APPROVED);
+  });
+
+  it("US-18: the departing tenant can still cancel after approval, during or after the window", async () => {
+    const lease = await activeLease();
+    await request(lease, t1, newcomer, usd("600"));
+    await request(lease, t2, newcomer2, usd("450"));
+    await approve(lease, 0);
+    await approve(lease, 1);
+
+    // During the window.
+    await (await lease.connect(t1).cancelSwap(0)).wait();
+    assert.equal((await lease.swapOf(0)).status, NONE);
+    assert.equal((await lease.swapOf(0)).claimsCloseAt, 0n);
+
+    // After it closes (the newcomer hasn't paid yet).
+    await goTo((await lease.swapOf(1)).claimsCloseAt);
+    await (await lease.connect(t2).cancelSwap(1)).wait();
+    assert.equal((await lease.swapOf(1)).status, NONE);
+
+    // Both wallets are free again.
+    await request(lease, t3, newcomer, usd("450"));
   });
 });

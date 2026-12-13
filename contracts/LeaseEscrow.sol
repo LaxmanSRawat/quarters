@@ -102,6 +102,11 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     event FundingExpired(uint256 fundedAtExpiry);
     /// @notice A tenant asked to hand their slot to `incoming` for `price` (US-12).
     event SwapRequested(uint256 indexed slot, address indexed departing, address indexed incoming, uint256 price);
+    /// @notice The landlord accepted the incoming tenant (US-13). Damage claims against the
+    ///         departing share can be filed until `claimsCloseAt` (US-14).
+    event SwapApproved(uint256 indexed slot, uint64 claimsCloseAt);
+    /// @notice The landlord turned down the incoming tenant; the request is gone (US-13).
+    event SwapRejected(uint256 indexed slot);
     /// @notice The departing tenant called off the swap before it completed (US-18).
     event SwapCancelled(uint256 indexed slot);
 
@@ -404,9 +409,32 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         Swap storage s = _swaps[slot];
         if (s.status == SwapStatus.None) revert WrongSwapStatus(s.status);
 
-        delete _isIncoming[s.incoming];
-        delete _swaps[slot];
+        _clearSwap(slot);
         emit SwapCancelled(slot);
+    }
+
+    /// @notice Accept the incoming tenant (US-13). This opens a SWAP_CLAIM_WINDOW (3 days)
+    ///         in which you can file damage claims against the departing share (US-14); the
+    ///         incoming tenant can complete the swap once it closes (US-15).
+    /// @dev Once approved, a swap can't be rejected; the departing tenant can still cancel.
+    function approveSwap(uint256 slot) external onlyLandlord inState(LeaseState.Active) {
+        Swap storage s = _swaps[slot];
+        if (s.status != SwapStatus.Requested) revert WrongSwapStatus(s.status);
+
+        uint64 closeAt = uint64(block.timestamp) + SWAP_CLAIM_WINDOW;
+        s.status = SwapStatus.Approved;
+        s.claimsCloseAt = closeAt;
+        emit SwapApproved(slot, closeAt);
+    }
+
+    /// @notice Turn down the incoming tenant (US-13). The request is deleted; the tenant
+    ///         can ask again, with the same or another replacement.
+    function rejectSwap(uint256 slot) external onlyLandlord inState(LeaseState.Active) {
+        Swap storage s = _swaps[slot];
+        if (s.status != SwapStatus.Requested) revert WrongSwapStatus(s.status);
+
+        _clearSwap(slot);
+        emit SwapRejected(slot);
     }
 
     /// @notice The open swap on `slot`; status None if there isn't one.
@@ -495,6 +523,12 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     }
 
     // ───────────────────────────── Internal ─────────────────────────────
+
+    /// @dev Deletes a slot's swap and frees its incoming wallet for another swap.
+    function _clearSwap(uint256 slot) private {
+        delete _isIncoming[_swaps[slot].incoming];
+        delete _swaps[slot];
+    }
 
     function _expire() private {
         state = LeaseState.Cancelled;
