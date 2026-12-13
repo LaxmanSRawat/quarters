@@ -70,7 +70,7 @@ mapping(uint256 slot => Swap) swaps;
 mapping(address => bool) isIncoming;   // one open swap per incoming wallet
 ```
 
-Claim descriptions and evidence URIs go only in the `SwapClaimFiled` event (readable on Etherscan); storage keeps the amount and evidence hash. Evidence follows the move-in report's shape (sprint 1, decision 7): the SHA-256 hash is the proof, and the URI (e.g. `ipfs://…`, may be empty) only tells the UI where to fetch the file. Sprint 4 deductions use the same shape, so a later evidence locker needs no contract change (see [backlog.md](backlog.md)). A completed or cancelled swap is deleted, so a slot can swap again later.
+Each claim's amount, description, evidence hash and evidence URI go only in the `SwapClaimFiled` event (readable on Etherscan); storage keeps only the running `claimsTotal`. Evidence follows the move-in report's shape (sprint 1, decision 7): the SHA-256 hash is the proof, and the URI (e.g. `ipfs://…`, may be empty) only tells the UI where to fetch the file. Sprint 4 deductions use the same shape, so a later evidence locker needs no contract change (see [backlog.md](backlog.md)). A completed or cancelled swap is deleted, so a slot can swap again later.
 
 ### Where the money goes
 
@@ -86,7 +86,8 @@ Claim descriptions and evidence URIs go only in the `SwapClaimFiled` event (read
 | `requestSwap` | price is whole cents and at least the slot's share | `NotWholeCents`, `PriceTooLow` |
 | `approveSwap` / `rejectSwap` | landlord only; swap is `Requested` | `NotLandlord`, `WrongSwapStatus` |
 | `fileSwapClaim` | landlord only; swap `Approved`; before `claimsCloseAt` | `ClaimWindowClosed` |
-| `fileSwapClaim` | nonzero whole cents; evidence hash nonzero (URI may be empty); `claimsTotal + amount <= share` | `ZeroAmount`, `ZeroHash`, `ClaimsExceedShare` |
+| `fileSwapClaim` | nonzero whole cents; description not empty; evidence hash nonzero (URI may be empty); `claimsTotal + amount <= share` | `ZeroAmount`, `NotWholeCents`, `EmptyDescription`, `ZeroHash`, `ClaimsExceedShare` |
+| `closeClaims` | landlord only; swap `Approved`; window still open; sets `claimsCloseAt` to now | `WrongSwapStatus`, `ClaimWindowClosed` |
 | `completeSwap` | caller is the named incoming; swap `Approved`; at or after `claimsCloseAt` | `NotIncoming`, `ClaimWindowOpen` |
 | `cancelSwap` | caller is the departing tenant of that slot; swap exists | `NotTenant`, `WrongSwapStatus` |
 
@@ -100,6 +101,7 @@ event SwapApproved(uint256 indexed slot, uint64 claimsCloseAt);
 event SwapRejected(uint256 indexed slot);
 event SwapCancelled(uint256 indexed slot);
 event SwapClaimFiled(uint256 indexed slot, uint256 amount, string description, bytes32 evidenceHash, string evidenceURI);
+event SwapClaimsClosed(uint256 indexed slot, uint64 closedAt);
 event SwapCompleted(uint256 indexed slot, address indexed departing, address indexed incoming, uint256 paidToDeparting, uint256 paidToLandlord);
 ```
 
@@ -112,7 +114,7 @@ event SwapCompleted(uint256 indexed slot, address indexed departing, address ind
 - [x] **T1 Clones refactor (decision 1).** `LeaseEscrow` becomes an implementation with `initialize`; `LeaseFactory` takes its address and clones it. All 90 existing tests port unchanged in behaviour; new tests that the implementation can't be initialized and a clone can't be initialized twice. Deploy scripts updated. Done 2026-12-11: `LeaseEscrow` uses `ERC20Upgradeable` (`@openzeppelin/contracts-upgradeable` 5.6.1) and `ReentrancyGuardTransient`, which needs no setup in a clone. Its former immutables are packed storage. `LeaseFactory(stablecoin, implementation)` clones and initializes in one transaction. Tests that built a lease outside the factory (any landlord or coin, the reentrancy mocks) now initialize their own clone through `test-helpers/deploy.ts`. 4 new tests in `test/LeaseFactory.ts` (94 total): leases are 45-byte EIP-1167 clones, the implementation and a lease can't be initialized again, and leases don't share state. Sizes after: `LeaseEscrow` 11.2 KB, `LeaseFactory` 2.3 KB. Creating the sample lease: 658k gas, down from 2.24M. `deploy.ts` and `deploy-sepolia.ts` deploy the implementation and record it as `LeaseEscrow`. `verify-sepolia.ts` verifies it, drops the per-lease `LEASE=` option, and refuses the old-format `sepolia.json`. The Sepolia contracts are still the pre-clone set until T7.
 - [x] **T2 Request and cancel (US-12, US-18).** `requestSwap`, `cancelSwap`, `swapOf`. Done 2026-12-13: `SwapStatus` and `Swap` live in `LeaseTypes.sol`, with the struct packed so incoming, status and `claimsCloseAt` share a slot. `requestSwap` returns the caller's slot, which identifies the swap from then on; `cancelSwap(slot)` deletes the swap and frees the incoming wallet. New errors: `SwapExists`, `PriceTooLow(price, share)`, `WrongSwapStatus`. A price of 0 reverts `PriceTooLow`. 12 tests in `test/Swap.ts` (106 total); removing the one-swap-per-wallet check or the release on cancel each fails a test. Sizes after: `LeaseEscrow` 12.7 KB, `LeaseFactory` 2.3 KB. For sprint 4: move-out has to cancel any open swaps when the lease leaves `Active`.
 - [x] **T3 Landlord approval (US-13).** `approveSwap`, `rejectSwap`; approval opens the claim window. Done 2026-12-13: approval sets `claimsCloseAt` to the approval time + 3 days and emits `SwapApproved(slot, claimsCloseAt)`. Rejection deletes the request through `_clearSwap`, now shared with `cancelSwap`, and emits `SwapRejected`. Only a `Requested` swap can be approved or rejected, so the landlord can't reject after approving; the departing tenant can still cancel, before or after the window closes. 6 tests added to `test/Swap.ts` (18 there, 112 total); allowing a reject after approval, or not setting the window, each fails a test. The swap tests now give each tenant their share from the faucet per lease, since every test funds a new one. Sizes after: `LeaseEscrow` 13.4 KB.
-- [ ] **T4 Damage claims (US-14).** `fileSwapClaim`, `closeClaims`.
+- [x] **T4 Damage claims (US-14).** `fileSwapClaim`, `closeClaims`. Done 2026-12-13: `fileSwapClaim(slot, amount, description, evidenceHash, evidenceURI)` adds to `claimsTotal`, and the `SwapClaimFiled` event is the itemized record; storage keeps no per-claim data. Two additions to the design: a claim needs a non-empty description (an itemized deduction says what it is for, `EmptyDescription`), and `closeClaims` emits `SwapClaimsClosed(slot, closedAt)` so the UI sees the early close. The two functions share an `_openClaimWindow` check. 10 tests added to `test/Swap.ts` (28 there, 122 total), including claims at one second before the close and at it; an off-by-one in the share cap or the window, or dropping the evidence-hash check, each fails a test. Sizes after: `LeaseEscrow` 14.4 KB.
 - [ ] **T5 Atomic completion (US-15, US-16).** `completeSwap`: payout split, token move, slot handover, reentrancy test.
 - [ ] **T6 Reads.** Swap info in `termsFor`; size check.
 - [ ] **T7 Sepolia redeploy.** New implementation, factory and a sample lease with your MetaMask tenant and arbitrator addresses; verify on Etherscan.

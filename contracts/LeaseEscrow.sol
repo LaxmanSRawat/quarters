@@ -109,6 +109,15 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     event SwapRejected(uint256 indexed slot);
     /// @notice The departing tenant called off the swap before it completed (US-18).
     event SwapCancelled(uint256 indexed slot);
+    /// @notice The landlord charged damage to the departing share during the claim window
+    ///         (US-14). This event is the claim's only full record: storage keeps the total.
+    /// @param evidenceHash SHA-256 of the evidence file (photos, invoice, ...), the proof.
+    /// @param evidenceURI Where to fetch that file, e.g. ipfs://...; may be empty.
+    event SwapClaimFiled(
+        uint256 indexed slot, uint256 amount, string description, bytes32 evidenceHash, string evidenceURI
+    );
+    /// @notice The landlord closed the claim window before it ran out (US-14).
+    event SwapClaimsClosed(uint256 indexed slot, uint64 closedAt);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -141,6 +150,9 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error SwapExists(uint256 slot);
     error PriceTooLow(uint256 price, uint256 share);
     error WrongSwapStatus(SwapStatus current);
+    error ClaimWindowClosed();
+    error ClaimsExceedShare(uint256 claimsTotal, uint256 share);
+    error EmptyDescription();
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -427,6 +439,43 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         emit SwapApproved(slot, closeAt);
     }
 
+    /// @notice Charge damage to the departing share during the claim window (US-14). The
+    ///         amount comes out of what the incoming tenant pays the departing one, and goes
+    ///         to you when the swap completes (US-15). Claims against one swap can add up to
+    ///         at most the departing share.
+    /// @dev Only the running total is stored; the event is the itemized record.
+    /// @param amount Stablecoin base units, nonzero whole cents.
+    /// @param description What was damaged and why it costs this much; must not be empty.
+    /// @param evidenceHash SHA-256 of the evidence file; must be nonzero.
+    /// @param evidenceURI Where the evidence file can be fetched; may be empty.
+    function fileSwapClaim(
+        uint256 slot,
+        uint256 amount,
+        string calldata description,
+        bytes32 evidenceHash,
+        string calldata evidenceURI
+    ) external onlyLandlord inState(LeaseState.Active) {
+        Swap storage s = _openClaimWindow(slot);
+        _requireCents(amount);
+        if (bytes(description).length == 0) revert EmptyDescription();
+        if (evidenceHash == bytes32(0)) revert ZeroHash();
+        uint256 total = s.claimsTotal + amount;
+        uint256 share = _shares[slot];
+        if (total > share) revert ClaimsExceedShare(total, share);
+
+        s.claimsTotal = total;
+        emit SwapClaimFiled(slot, amount, description, evidenceHash, evidenceURI);
+    }
+
+    /// @notice End the claim window early, once you have filed everything (or have nothing
+    ///         to file), so the incoming tenant can complete the swap now (US-14).
+    function closeClaims(uint256 slot) external onlyLandlord inState(LeaseState.Active) {
+        Swap storage s = _openClaimWindow(slot);
+        uint64 closedAt = uint64(block.timestamp);
+        s.claimsCloseAt = closedAt;
+        emit SwapClaimsClosed(slot, closedAt);
+    }
+
     /// @notice Turn down the incoming tenant (US-13). The request is deleted; the tenant
     ///         can ask again, with the same or another replacement.
     function rejectSwap(uint256 slot) external onlyLandlord inState(LeaseState.Active) {
@@ -523,6 +572,13 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     }
 
     // ───────────────────────────── Internal ─────────────────────────────
+
+    /// @dev The slot's swap, if it is approved and its claim window is still open.
+    function _openClaimWindow(uint256 slot) private view returns (Swap storage s) {
+        s = _swaps[slot];
+        if (s.status != SwapStatus.Approved) revert WrongSwapStatus(s.status);
+        if (block.timestamp >= s.claimsCloseAt) revert ClaimWindowClosed();
+    }
 
     /// @dev Deletes a slot's swap and frees its incoming wallet for another swap.
     function _clearSwap(uint256 slot) private {

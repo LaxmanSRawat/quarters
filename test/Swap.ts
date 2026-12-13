@@ -2,10 +2,11 @@ import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
 import { deployFactory } from "../test-helpers/deploy.js";
-import { parseUnits, ZeroAddress, ZeroHash } from "ethers";
+import { parseUnits, ZeroAddress, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 
 // Sprint 3: roommate swap. T2: a tenant requests a swap (US-12) and can cancel it (US-18).
 // T3: the landlord approves or rejects it (US-13); approval opens the claim window.
+// T4: the landlord files damage claims during the window, or closes it early (US-14).
 
 const usd = (amount: string) => parseUnits(amount, 6);
 const DAY = 86_400n;
@@ -15,7 +16,7 @@ const REQUESTED = 1n; // SwapStatus.Requested
 const APPROVED = 2n; // SwapStatus.Approved
 const CLAIM_WINDOW = 3n * DAY;
 
-describe("Roommate swap (US-12, US-13, US-18)", () => {
+describe("Roommate swap (US-12, US-13, US-14, US-18)", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any, newcomer: any, newcomer2: any;
@@ -315,5 +316,134 @@ describe("Roommate swap (US-12, US-13, US-18)", () => {
 
     // Both wallets are free again.
     await request(lease, t3, newcomer, usd("450"));
+  });
+
+  // ───────── US-14: damage claims during the window ─────────
+
+  const evidence = sha256(toUtf8Bytes("photos of the bedroom wall"));
+
+  // t1's slot (share $600) swapping to newcomer, approved, so the window is open.
+  async function approvedSwap() {
+    const lease = await activeLease();
+    await request(lease, t1, newcomer, usd("600"));
+    await approve(lease, 0);
+    return lease;
+  }
+
+  const claim = async (lease: any, amount: bigint, description = "Hole in bedroom wall", hash = evidence, uri = "ipfs://wall") =>
+    (await lease.connect(landlord).fileSwapClaim(0, amount, description, hash, uri)).wait();
+
+  it("US-14: the landlord files a claim; the total is stored and the event itemizes it", async () => {
+    const lease = await approvedSwap();
+    const receipt = await claim(lease, usd("120.50"));
+
+    assert.equal((await lease.swapOf(0)).claimsTotal, usd("120.50"));
+    const [ev] = eventsNamed(lease, receipt, "SwapClaimFiled");
+    assert.equal(ev.slot, 0n);
+    assert.equal(ev.amount, usd("120.50"));
+    assert.equal(ev.description, "Hole in bedroom wall");
+    assert.equal(ev.evidenceHash, evidence);
+    assert.equal(ev.evidenceURI, "ipfs://wall");
+  });
+
+  it("US-14: claims add up to at most the departing share", async () => {
+    const lease = await approvedSwap();
+    await claim(lease, usd("400"));
+    await claim(lease, usd("199.99"));
+    await assert.rejects(claim(lease, usd("0.02")), /ClaimsExceedShare/);
+    await claim(lease, usd("0.01")); // exactly the $600 share
+    assert.equal((await lease.swapOf(0)).claimsTotal, usd("600"));
+    await assert.rejects(claim(lease, usd("0.01")), /ClaimsExceedShare/);
+  });
+
+  it("US-14: a claim needs a whole-cent amount, a description and an evidence hash; the URI is optional", async () => {
+    const lease = await approvedSwap();
+    await assert.rejects(claim(lease, 0n), /ZeroAmount/);
+    await assert.rejects(claim(lease, usd("10") + 1n), /NotWholeCents/);
+    await assert.rejects(claim(lease, usd("10"), ""), /EmptyDescription/);
+    await assert.rejects(claim(lease, usd("10"), "Stained carpet", ZeroHash), /ZeroHash/);
+
+    const receipt = await claim(lease, usd("10"), "Stained carpet", evidence, "");
+    assert.equal(eventsNamed(lease, receipt, "SwapClaimFiled")[0].evidenceURI, "");
+    assert.equal((await lease.swapOf(0)).claimsTotal, usd("10"));
+  });
+
+  it("US-14: claims are accepted up to one second before the window closes, not at it", async () => {
+    const lease = await approvedSwap();
+    const closeAt = (await lease.swapOf(0)).claimsCloseAt;
+
+    await ethers.provider.send("evm_setNextBlockTimestamp", [Number(closeAt - 1n)]);
+    await claim(lease, usd("50"));
+
+    // A fixed gas limit skips estimation, so the call is mined (and reverts) at closeAt.
+    await ethers.provider.send("evm_setNextBlockTimestamp", [Number(closeAt)]);
+    await assert.rejects(
+      lease.connect(landlord).fileSwapClaim(0, usd("50"), "Late claim", evidence, "", { gasLimit: 300_000 }),
+      /ClaimWindowClosed/,
+    );
+    assert.equal(BigInt((await ethers.provider.getBlock("latest"))!.timestamp), closeAt);
+    assert.equal((await lease.swapOf(0)).claimsTotal, usd("50"));
+  });
+
+  it("US-14: the landlord can close the window early; no claims after that", async () => {
+    const lease = await approvedSwap();
+    await claim(lease, usd("75"));
+    const receipt = await (await lease.connect(landlord).closeClaims(0)).wait();
+    const closedAt = BigInt((await ethers.provider.getBlock(receipt.blockNumber))!.timestamp);
+
+    assert.equal((await lease.swapOf(0)).claimsCloseAt, closedAt);
+    const [ev] = eventsNamed(lease, receipt, "SwapClaimsClosed");
+    assert.equal(ev.slot, 0n);
+    assert.equal(ev.closedAt, closedAt);
+
+    await assert.rejects(claim(lease, usd("1")), /ClaimWindowClosed/);
+    await assert.rejects(lease.connect(landlord).closeClaims(0), /ClaimWindowClosed/);
+    assert.equal((await lease.swapOf(0)).claimsTotal, usd("75"));
+  });
+
+  it("US-14: the window can't be closed once it has run out", async () => {
+    const lease = await approvedSwap();
+    await goTo((await lease.swapOf(0)).claimsCloseAt);
+    await assert.rejects(lease.connect(landlord).closeClaims(0), /ClaimWindowClosed/);
+  });
+
+  it("US-14: only the landlord can file claims or close the window", async () => {
+    const lease = await approvedSwap();
+    for (const who of [t1, t2, newcomer, arbitrator, stranger]) {
+      await assert.rejects(lease.connect(who).fileSwapClaim(0, usd("10"), "x", evidence, ""), /NotLandlord/);
+      await assert.rejects(lease.connect(who).closeClaims(0), /NotLandlord/);
+    }
+  });
+
+  it("US-14: claims need an approved swap", async () => {
+    const lease = await activeLease();
+    await assert.rejects(claim(lease, usd("10")), /WrongSwapStatus/); // no swap
+    await assert.rejects(lease.connect(landlord).closeClaims(0), /WrongSwapStatus/);
+    await request(lease, t1, newcomer, usd("600"));
+    await assert.rejects(claim(lease, usd("10")), /WrongSwapStatus/); // not yet approved
+    await assert.rejects(lease.connect(landlord).closeClaims(0), /WrongSwapStatus/);
+  });
+
+  it("US-14: filing claims moves no money and no tokens", async () => {
+    const lease = await approvedSwap();
+    const landlordBefore = await usdc.balanceOf(landlord.address);
+    const t1Before = await usdc.balanceOf(t1.address);
+    await claim(lease, usd("300"));
+    assert.equal(await usdc.balanceOf(landlord.address), landlordBefore);
+    assert.equal(await usdc.balanceOf(t1.address), t1Before);
+    assert.equal(await lease.balanceOf(t1.address), 60_000n);
+    await assertInvariant(lease);
+  });
+
+  it("US-18: cancelling drops the claims; a new swap on the slot starts clean", async () => {
+    const lease = await approvedSwap();
+    await claim(lease, usd("250"));
+    await (await lease.connect(t1).cancelSwap(0)).wait();
+
+    await request(lease, t1, newcomer2, usd("600"));
+    await approve(lease, 0);
+    const s = await lease.swapOf(0);
+    assert.equal(s.claimsTotal, 0n);
+    assert.equal(s.incoming, newcomer2.address);
   });
 });
