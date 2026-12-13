@@ -2,7 +2,7 @@
 
 Goal: a roommate who leaves mid-lease hands their share to a replacement the landlord has approved. The landlord gets a short window to charge damage to the person leaving, and the newcomer pays the leaver through the contract in the same transaction that moves the tokens. The newcomer starts with a clean share.
 
-Status: done 2026-12-13 (T1–T7). All four decisions answered 2026-12-11 (see the log at the end). The contract-size question below is open for sprint 4.
+Status: done 2026-12-13 (T1–T7). All four decisions answered 2026-12-11 (see the log at the end). The contract-size question below was answered at the start of sprint 4: move the views into a `LeaseLens` contract (see [sprint-4-move-out.md](sprint-4-move-out.md)).
 
 ## Stories in scope
 
