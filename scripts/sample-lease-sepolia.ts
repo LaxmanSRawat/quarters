@@ -128,6 +128,7 @@ if (!arbitrator) {
     ["arbitrator", await lease.arbitrator(), arbitrator],
     ["tenants", onChainTenants.join(","), tenants.join(",")],
     ["deposit total", await lease.depositTotal(), DEPOSIT],
+    ["no disputes yet", await lease.disputeCount(), 0n],
   ];
   const failed = checks.filter(([, actual, expected]) => actual !== expected);
   for (const [name, actual, expected] of failed) console.error(`✗ ${name}: got ${actual}, expected ${expected}`);

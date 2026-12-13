@@ -1,4 +1,4 @@
-// Sepolia deploy (sprint 2 T8, sprint 3 T1, sprint 4 T1): MockUSDC, the
+// Sepolia deploy (sprint 2 T8, sprint 3 T1, sprint 4 T1, sprint 5): MockUSDC, the
 // LeaseEscrow implementation, LeaseFactory and LeaseLens (read-only views for
 // the UI), then Etherscan verification. Leases the
 // factory creates are EIP-1167 clones of the implementation; Etherscan treats
@@ -107,6 +107,8 @@ const checks: [string, unknown, unknown][] = [
   ["implementation is locked (no landlord)", await implementation.landlord(), ZeroAddress],
   ["factory owner is the deployer", await factory.owner(), deployer.address],
   ["factory has no leases yet", await factory.leaseCount(), 0n],
+  ["factory starts unpaused", await factory.paused(), false],
+  ["implementation has the 7-day dispute window", await implementation.DISPUTE_WINDOW(), 7n * 86_400n],
   ["MockUSDC has 6 decimals", await usdc.decimals(), 6n],
   ["LeaseLens has code", (await ethers.provider.getCode(lensAddress)).length > 2, true],
 ];

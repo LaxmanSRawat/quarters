@@ -38,19 +38,19 @@ npm run demo:disputes
 
 ## Sepolia
 
-Deployed and verified on Etherscan on 2026-12-13 (sprint 4; addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract. `LeaseLens` holds the read-only views (`termsFor(lease, account)`, `getTenants(lease)`, `getDeductions(lease)`) for any lease. This set predates sprint 5, so it has no disputes and no pause; the sprint 5 redeploy (T8) replaces it.
+Deployed and verified on Etherscan on 2026-12-13 (sprint 5; addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract. `LeaseLens` holds the read-only views (`termsFor(lease, account)`, `getTenants(lease)`, `getDeductions(lease)`, `getDisputes(lease)`) for any lease. The deployer owns `LeaseFactory` and can pause new leases.
 
 | Contract | Address |
 | --- | --- |
-| MockUSDC | [0x6e2Aa37e861228bd3e4C84845b1258A55CdB128F](https://sepolia.etherscan.io/address/0x6e2Aa37e861228bd3e4C84845b1258A55CdB128F#code) |
-| LeaseEscrow (implementation) | [0x818a39d1f01025914920eD5E2EC89A7cC791f19D](https://sepolia.etherscan.io/address/0x818a39d1f01025914920eD5E2EC89A7cC791f19D#code) |
-| LeaseFactory | [0xBeAd2Bef1b0309E969D6B902C23D40FB30f0d6b7](https://sepolia.etherscan.io/address/0xBeAd2Bef1b0309E969D6B902C23D40FB30f0d6b7#code) |
-| LeaseLens | [0xa56A13Cb428E30Ec29Cb5AFb5791194bEA51341a](https://sepolia.etherscan.io/address/0xa56A13Cb428E30Ec29Cb5AFb5791194bEA51341a#code) |
-| Sample lease (id 0) | [0xE05384f7deD405FBbd16ca046F6537c1bf7254D0](https://sepolia.etherscan.io/address/0xE05384f7deD405FBbd16ca046F6537c1bf7254D0) |
+| MockUSDC | [0x8Ece289126E76ffa9dD67B3CA7bcFB607c9D2D64](https://sepolia.etherscan.io/address/0x8Ece289126E76ffa9dD67B3CA7bcFB607c9D2D64#code) |
+| LeaseEscrow (implementation) | [0x98baAeD865B4Ca2b33B4B2D2F1bf29946514c758](https://sepolia.etherscan.io/address/0x98baAeD865B4Ca2b33B4B2D2F1bf29946514c758#code) |
+| LeaseFactory | [0x1e580C9f0CeBcEC1FE68c2f52636D2556C986162](https://sepolia.etherscan.io/address/0x1e580C9f0CeBcEC1FE68c2f52636D2556C986162#code) |
+| LeaseLens | [0x962517EB6a20b691E258c7496F8d7c83a2e5bCE7](https://sepolia.etherscan.io/address/0x962517EB6a20b691E258c7496F8d7c83a2e5bCE7#code) |
+| Sample lease (id 0) | [0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609](https://sepolia.etherscan.io/address/0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609) |
 
-The sample lease is a $1,500 deposit split $750 / $750 between two tenants, with the deployer as landlord. It stays in `Funding` until each tenant approves their share on the new MockUSDC and calls `fund()` (deadline 2026-12-27). Its lease end is 2027-12-13, so before then only the landlord can start move-out (`vacate()`).
+The sample lease is a $1,500 deposit split $750 / $750 between two tenants, with the deployer as landlord. It stays in `Funding` until each tenant approves their share on the new MockUSDC and calls `fund()` (deadline 2026-12-27). Its lease end is 2027-12-13, so before then only the landlord can start move-out (`vacate()`). After move-out, tenants have 7 days past the 14-day deduction window to dispute a deduction, and the arbitrator has 30 days to decide each dispute.
 
-Earlier sets are retired. Sprint 3: MockUSDC `0x12D89f12BB2F34715Abe78f31DFf5BEe8D2aA9a0`, LeaseFactory `0xeA9E585184e10224D2EfDCF1d11435F598f70D18`, whose sample lease `0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8` was never funded. Sprint 2: MockUSDC `0xa87fF367777f2Ec79ffbFd53faa0f5026048E981`, LeaseFactory `0x951b0aD27393d2EA0ab419e1f9B85B3510B14993`.
+Earlier sets are retired. Sprint 4: MockUSDC `0x6e2Aa37e861228bd3e4C84845b1258A55CdB128F`, LeaseFactory `0xBeAd2Bef1b0309E969D6B902C23D40FB30f0d6b7`, LeaseLens `0xa56A13Cb428E30Ec29Cb5AFb5791194bEA51341a`, whose sample lease `0xE05384f7deD405FBbd16ca046F6537c1bf7254D0` was never funded. Sprint 3: MockUSDC `0x12D89f12BB2F34715Abe78f31DFf5BEe8D2aA9a0`, LeaseFactory `0xeA9E585184e10224D2EfDCF1d11435F598f70D18`, whose sample lease `0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8` was never funded. Sprint 2: MockUSDC `0xa87fF367777f2Ec79ffbFd53faa0f5026048E981`, LeaseFactory `0x951b0aD27393d2EA0ab419e1f9B85B3510B14993`.
 
 Sepolia runs the Glamsterdam gas rules, which price contract creation and new storage several times higher than the local chain does. Gas figures measured locally understate Sepolia's.
 
