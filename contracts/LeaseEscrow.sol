@@ -47,6 +47,8 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     /// @notice How long after the deduction window closes tenants can still dispute a
     ///         deduction; the landlord collects once it has passed (sprint 5, decision 1).
     uint64 public constant DISPUTE_WINDOW = 7 days;
+    /// @notice How long the arbitrator has to decide a dispute once its amount is locked.
+    uint64 public constant ARBITRATION_WINDOW = 30 days;
 
     // ───────────────────────────── Lease terms ─────────────────────────────
     // Set once in initialize and never changed afterwards. Clones can't have their own
@@ -205,6 +207,8 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         bytes32 evidenceHash,
         string evidenceURI
     );
+    /// @notice The arbitrator split dispute `id`, and both parts were paid (US-24).
+    event DisputeResolved(uint256 indexed id, address indexed tenant, uint256 toTenant, uint256 toLandlord);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -257,6 +261,10 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error DisputeWindowOpen(uint64 disputesCloseAt);
     error NothingToDispute();
     error AlreadyDisputed();
+    error NotArbitrator();
+    error DisputeNotOpen(uint256 id);
+    error SplitMismatch(uint256 toTenant, uint256 toLandlord, uint256 amount);
+    error ArbitrationClosed();
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -739,6 +747,28 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         emit DeductionDisputed(id, line, slot, msg.sender, part, reason, evidenceHash, evidenceURI);
     }
 
+    /// @notice Decide dispute `id` (US-24): `toTenant` goes to the tenant and `toLandlord`
+    ///         to the landlord, now. Arbitrator only, and only within ARBITRATION_WINDOW
+    ///         (30 days) of the lock. The two parts must add up to the locked amount.
+    /// @dev The arbitrator can move only the locked amount, nothing else in the lease.
+    function resolveDispute(uint256 id, uint256 toTenant, uint256 toLandlord) external nonReentrant {
+        if (msg.sender != arbitrator) revert NotArbitrator();
+        Dispute storage d = _disputeOpen(id);
+        if (block.timestamp >= d.openedAt + ARBITRATION_WINDOW) revert ArbitrationClosed();
+        uint256 amount = d.amount;
+        if (toTenant + toLandlord != amount) revert SplitMismatch(toTenant, toLandlord, amount);
+        if (toTenant % CENT != 0) revert NotWholeCents(toTenant);
+
+        address tenant = d.tenant;
+        _closeDispute(d, DisputeStatus.Resolved, toTenant);
+        emit DisputeResolved(id, tenant, toTenant, toLandlord);
+        _settleIfDone();
+
+        IERC20 coin = IERC20(address(stablecoin));
+        if (toTenant != 0) coin.safeTransfer(tenant, toTenant);
+        if (toLandlord != 0) coin.safeTransfer(landlord, toLandlord);
+    }
+
     /// @notice Take your deposit back once the deduction window has closed (US-21, US-22):
     ///         your share minus the deductions charged to your slot. All your share tokens
     ///         are burned; since deductions already burned their part, you are paid one cent
@@ -936,6 +966,22 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
                 line: uint64(line)
             })
         );
+    }
+
+    /// @dev Dispute `id`, if it exists and is still open.
+    function _disputeOpen(uint256 id) private view returns (Dispute storage d) {
+        if (id >= disputes.length || disputes[id].status != DisputeStatus.Open) revert DisputeNotOpen(id);
+        d = disputes[id];
+    }
+
+    /// @dev Closes an open dispute and takes its amount out of the lease's books. The
+    ///      caller pays it out afterwards (checks → effects → interactions).
+    function _closeDispute(Dispute storage d, DisputeStatus status, uint256 toTenant) private {
+        uint256 amount = d.amount;
+        d.status = status;
+        d.toTenant = uint96(toTenant); // <= amount, which fits
+        disputesLocked -= amount;
+        fundedAmount -= amount;
     }
 
     function _requireWindowClosed() private view {

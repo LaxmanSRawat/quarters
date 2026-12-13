@@ -248,4 +248,158 @@ describe("Disputes (US-17, US-23, US-24)", () => {
       assert.equal(await usdc.balanceOf(await lease.getAddress()), usd("33.33"));
     });
   });
+
+  // ───────── T3, US-24: the arbitrator's ruling ─────────
+
+  describe("US-24: the arbitrator splits a dispute", () => {
+    // A vacated lease with t2's part of a $120.50 line locked as dispute 0.
+    async function disputedLease() {
+      const lease = await vacatedLease();
+      await deduct(lease, usd("120.50"), SLOT1);
+      const receipt = await dispute(lease, t2, 0);
+      return { lease, openedAt: await blockTime(receipt) };
+    }
+
+    it("only the arbitrator can resolve", async () => {
+      const { lease } = await disputedLease();
+      for (const who of [landlord, t2, t1, stranger]) {
+        await assert.rejects(lease.connect(who).resolveDispute(0, usd("60.50"), usd("60")), /NotArbitrator/);
+      }
+    });
+
+    it("the split must add up to the locked amount, in whole cents", async () => {
+      const { lease } = await disputedLease();
+      const resolve = (toTenant: bigint, toLandlord: bigint) =>
+        lease.connect(arbitrator).resolveDispute(0, toTenant, toLandlord);
+      await assert.rejects(resolve(usd("100"), usd("20")), /SplitMismatch/);
+      await assert.rejects(resolve(usd("100"), usd("20.51")), /SplitMismatch/);
+      await assert.rejects(resolve(usd("60.255"), usd("60.245")), /NotWholeCents/);
+      await assert.rejects(lease.connect(arbitrator).resolveDispute(1, 0n, 0n), /DisputeNotOpen/);
+    });
+
+    it("a ruling pays each side its part at once and can't be repeated", async () => {
+      const { lease } = await disputedLease();
+      const fundedBefore = await lease.fundedAmount();
+      const [tenantBefore, landlordBefore] = [await coins(t2), await coins(landlord)];
+
+      const receipt = await (await lease.connect(arbitrator).resolveDispute(0, usd("70.50"), usd("50"))).wait();
+      const [ev] = eventsNamed(lease, receipt, "DisputeResolved");
+      assert.deepEqual([ev.id, ev.tenant, ev.toTenant, ev.toLandlord], [0n, t2.address, usd("70.50"), usd("50")]);
+      assert.equal((await coins(t2)) - tenantBefore, usd("70.50"));
+      assert.equal((await coins(landlord)) - landlordBefore, usd("50"));
+
+      const d = await lease.disputes(0);
+      assert.deepEqual([d.status, d.toTenant, d.amount], [RESOLVED, usd("70.50"), usd("120.50")]);
+      assert.equal(await lease.disputesLocked(), 0n);
+      assert.equal(await lease.fundedAmount(), fundedBefore - usd("120.50"));
+      await assertInvariant(lease);
+
+      await assert.rejects(lease.connect(arbitrator).resolveDispute(0, usd("70.50"), usd("50")), /DisputeNotOpen/);
+    });
+
+    it("the whole amount can go to either side", async () => {
+      const lease = await vacatedLease();
+      await deduct(lease, usd("40"), SLOT0);
+      await deduct(lease, usd("30"), SLOT1);
+      await dispute(lease, t1, 0);
+      await dispute(lease, t2, 1);
+
+      const before = [await coins(t1), await coins(t2), await coins(landlord)];
+      await (await lease.connect(arbitrator).resolveDispute(0, usd("40"), 0n)).wait();
+      await (await lease.connect(arbitrator).resolveDispute(1, 0n, usd("30"))).wait();
+      assert.equal((await coins(t1)) - before[0], usd("40"));
+      assert.equal((await coins(t2)) - before[1], 0n);
+      assert.equal((await coins(landlord)) - before[2], usd("30"));
+      await assertInvariant(lease);
+    });
+
+    it("an open dispute keeps the lease from settling; the ruling that empties it settles it", async () => {
+      const { lease } = await disputedLease();
+      await mineAt(await lease.disputesCloseAt());
+      await redeemAll(lease);
+      await assert.rejects(lease.connect(landlord).collectDeductions(), /NothingToCollect/);
+      assert.equal(await lease.state(), VACATED);
+
+      const receipt = await (await lease.connect(arbitrator).resolveDispute(0, usd("20.50"), usd("100"))).wait();
+      assert.equal(eventsNamed(lease, receipt, "LeaseSettled").length, 1);
+      assert.equal(await lease.state(), SETTLED);
+      assert.equal(await usdc.balanceOf(await lease.getAddress()), 0n);
+      assert.equal(await lease.fundedAmount(), 0n);
+    });
+
+    it("the arbitrator decides within 30 days of the lock: one second before works, at 30 days it reverts", async () => {
+      const a = await disputedLease();
+      await nextBlockAt(a.openedAt + ARBITRATION_WINDOW);
+      await assert.rejects(
+        a.lease.connect(arbitrator).resolveDispute(0, usd("120.50"), 0n, GAS),
+        /ArbitrationClosed/,
+      );
+
+      const b = await disputedLease();
+      await nextBlockAt(b.openedAt + ARBITRATION_WINDOW - 1n);
+      await (await b.lease.connect(arbitrator).resolveDispute(0, usd("120.50"), 0n, GAS)).wait();
+      assert.equal((await b.lease.disputes(0)).status, RESOLVED);
+    });
+  });
+
+  // ───────── Reentrancy on dispute payouts ─────────
+
+  describe("a tenant contract can't re-enter while a dispute pays it", () => {
+    const REDEEM = 5, RELEASE_DISPUTE = 7; // ReentrantTenant.Attack
+
+    // A lease on a hooked coin with the attacker contract as tenant 0 and $100 of its
+    // share disputed as dispute 0.
+    async function attackSetup() {
+      const coin = await ethers.deployContract("HookCoin");
+      const implementation = await ethers.deployContract("LeaseEscrow");
+      const lease = await deployClone(ethers, await implementation.getAddress(), landlord);
+      const leaseAddress = await lease.getAddress();
+      const attacker = await ethers.deployContract("ReentrantTenant", [leaseAddress, await coin.getAddress()]);
+      const attackerAddress = await attacker.getAddress();
+      const now = BigInt((await ethers.provider.getBlock("latest"))!.timestamp);
+      await (
+        await lease.initialize(0n, landlord.address, await coin.getAddress(), {
+          monthlyRent: usd("1500"),
+          depositTotal: usd("1000"),
+          tenants: [attackerAddress, t2.address],
+          shares: [usd("600"), usd("400")],
+          arbitrator: arbitrator.address,
+          fundingDeadline: now + 7n * DAY,
+          leaseEnd: now + 365n * DAY,
+          moveInReportHash: ZeroHash,
+          moveInReportURI: "",
+        })
+      ).wait();
+      await (await coin.faucet(attackerAddress, usd("600"))).wait();
+      await (await attacker.fund(usd("600"))).wait();
+      await (await coin.faucet(t2.address, usd("400"))).wait();
+      await (await coin.connect(t2).approve(leaseAddress, usd("400"))).wait();
+      await (await lease.connect(t2).fund()).wait();
+
+      await (await lease.connect(landlord).vacate()).wait();
+      await (await lease.connect(landlord).fileDeduction(usd("100"), SLOT0, "Broken door", evidence, "")).wait();
+      await (await lease.connect(landlord).closeDeductions()).wait();
+      await (
+        await attacker.exec(lease.interface.encodeFunctionData("disputeDeduction", [0, "No", ZeroHash, ""]))
+      ).wait();
+      await (await coin.setHooked(attackerAddress, true)).wait();
+      return { lease, attacker, attackerAddress, coin };
+    }
+
+    it("re-entering redeem while a ruling pays it is blocked", async () => {
+      const { lease, attacker } = await attackSetup();
+      await (await attacker.setAttack(REDEEM)).wait();
+      await assert.rejects(
+        lease.connect(arbitrator).resolveDispute(0, usd("100"), 0n),
+        /ReentrancyGuardReentrantCall/,
+      );
+      assert.equal(await lease.disputesLocked(), usd("100"));
+    });
+
+    it("the same contract is paid normally when it doesn't attack", async () => {
+      const { lease, attackerAddress, coin } = await attackSetup();
+      await (await lease.connect(arbitrator).resolveDispute(0, usd("100"), 0n)).wait();
+      assert.equal(await coin.balanceOf(attackerAddress), usd("100"));
+    });
+  });
 });
