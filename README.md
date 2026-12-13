@@ -23,18 +23,32 @@ npm run deploy:local   # terminal 2: writes deployments/local.json
 
 ## Sepolia
 
-Deployed and verified on Etherscan (addresses in `deployments/sepolia.json`). This is the set from before sprint 3 made leases EIP-1167 clones; it is replaced in sprint 3 T7.
+Deployed and verified on Etherscan on 2026-12-13 (addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract.
 
 | Contract | Address |
 | --- | --- |
-| MockUSDC | [0xa87fF367777f2Ec79ffbFd53faa0f5026048E981](https://sepolia.etherscan.io/address/0xa87fF367777f2Ec79ffbFd53faa0f5026048E981#code) |
-| LeaseFactory | [0x951b0aD27393d2EA0ab419e1f9B85B3510B14993](https://sepolia.etherscan.io/address/0x951b0aD27393d2EA0ab419e1f9B85B3510B14993#code) |
+| MockUSDC | [0x12D89f12BB2F34715Abe78f31DFf5BEe8D2aA9a0](https://sepolia.etherscan.io/address/0x12D89f12BB2F34715Abe78f31DFf5BEe8D2aA9a0#code) |
+| LeaseEscrow (implementation) | [0x657951155768C5d8f9761BEF1750D248B0Ae801a](https://sepolia.etherscan.io/address/0x657951155768C5d8f9761BEF1750D248B0Ae801a#code) |
+| LeaseFactory | [0xeA9E585184e10224D2EfDCF1d11435F598f70D18](https://sepolia.etherscan.io/address/0xeA9E585184e10224D2EfDCF1d11435F598f70D18#code) |
+| Sample lease (id 0) | [0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8](https://sepolia.etherscan.io/address/0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8) |
+
+The sample lease is a $1,500 deposit split $750 / $750 between two tenants, with the deployer as landlord, in `Funding` until each tenant approves their share on MockUSDC and calls `fund()` (deadline 2026-12-27).
+
+The sprint 2 set (MockUSDC `0xa87fF367777f2Ec79ffbFd53faa0f5026048E981`, LeaseFactory `0x951b0aD27393d2EA0ab419e1f9B85B3510B14993`) is retired.
+
+Sepolia runs the Glamsterdam gas rules, which price contract creation and new storage several times higher than the local chain does. Gas figures measured locally understate Sepolia's.
 
 To deploy your own set, copy `.env.example` to `.env` (a test wallet's key, a Sepolia RPC URL and an Etherscan API key; `.env` is git-ignored), then:
 
 ```sh
 npm run deploy:sepolia   # preflight, deploy, check, write deployments/sepolia.json, verify
 npm run verify:sepolia   # retry verification only
+```
+
+Sample lease, with the deployer as landlord. Tops each tenant up to 0.02 Sepolia ETH and 2,000 MockUSDC (only the shortfall), then creates the lease if `ARBITRATOR` is set:
+
+```sh
+TENANTS=0x...,0x... ARBITRATOR=0x... npm run sample:sepolia
 ```
 
 The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1` to replace it.
