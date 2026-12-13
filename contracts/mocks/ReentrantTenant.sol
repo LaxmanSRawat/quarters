@@ -7,15 +7,20 @@ interface ILease {
     function fund() external;
     function walkAway() external;
     function withdrawRefund() external;
+    function requestSwap(address incoming, uint256 price) external returns (uint256);
+    function completeSwap(uint256 slot) external;
 }
 
 /// @notice Test-only malicious tenant. When the coin calls it back during a refund, it
-///         tries to take the refund a second time.
+///         tries to take the refund a second time. As the departing tenant of a swap, when
+///         it is paid it tries to re-enter completeSwap, or to sell its old slot again.
 contract ReentrantTenant {
     enum Attack {
         None,
         WithdrawRefund,
-        WalkAway
+        WalkAway,
+        CompleteSwap,
+        RequestSwap
     }
 
     ILease public immutable lease;
@@ -44,11 +49,17 @@ contract ReentrantTenant {
         lease.withdrawRefund();
     }
 
+    function requestSwap(address incoming, uint256 price) external {
+        lease.requestSwap(incoming, price);
+    }
+
     function onTokenReceived() external {
         if (msg.sender != address(coin)) return;
         Attack a = attack;
         attack = Attack.None; // one attempt only
         if (a == Attack.WithdrawRefund) lease.withdrawRefund();
         else if (a == Attack.WalkAway) lease.walkAway();
+        else if (a == Attack.CompleteSwap) lease.completeSwap(0);
+        else if (a == Attack.RequestSwap) lease.requestSwap(address(0xBEEF), 1_000_000e6); // a valid price: only the handover can stop it
     }
 }

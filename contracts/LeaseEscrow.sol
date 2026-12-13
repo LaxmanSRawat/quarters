@@ -118,6 +118,14 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     );
     /// @notice The landlord closed the claim window before it ran out (US-14).
     event SwapClaimsClosed(uint256 indexed slot, uint64 closedAt);
+    /// @notice The incoming tenant paid and took over the slot and its share tokens (US-15).
+    event SwapCompleted(
+        uint256 indexed slot,
+        address indexed departing,
+        address indexed incoming,
+        uint256 paidToDeparting,
+        uint256 paidToLandlord
+    );
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -153,6 +161,8 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error ClaimWindowClosed();
     error ClaimsExceedShare(uint256 claimsTotal, uint256 share);
     error EmptyDescription();
+    error NotIncoming();
+    error ClaimWindowOpen(uint64 claimsCloseAt);
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -474,6 +484,39 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         uint64 closedAt = uint64(block.timestamp);
         s.claimsCloseAt = closedAt;
         emit SwapClaimsClosed(slot, closedAt);
+    }
+
+    /// @notice Pay the departing tenant and take over their slot (US-15). Approve this
+    ///         contract on the stablecoin for the swap's `price` first. The departing tenant
+    ///         gets `price - claimsTotal`, the landlord gets `claimsTotal`, and the share
+    ///         tokens move to you in the same transaction. You start with a clean share:
+    ///         earlier claims stay with the departing tenant (US-16).
+    /// @dev The deposit itself never moves: the payment goes from the incoming tenant
+    ///      straight to the two recipients, so the funding invariant is untouched. Tokens
+    ///      move through the internal _transfer; public transfers stay disabled (US-11).
+    ///      Checks → effects → interactions, and nonReentrant: the slot is handed over
+    ///      before any coin moves, so a callback from the coin finds the old tenant gone.
+    function completeSwap(uint256 slot) external nonReentrant inState(LeaseState.Active) {
+        Swap storage s = _swaps[slot];
+        if (s.status != SwapStatus.Approved) revert WrongSwapStatus(s.status);
+        if (msg.sender != s.incoming) revert NotIncoming();
+        if (block.timestamp < s.claimsCloseAt) revert ClaimWindowOpen(s.claimsCloseAt);
+
+        uint256 toLandlord = s.claimsTotal;
+        uint256 toDeparting = s.price - toLandlord;
+        address departing = _tenants[slot];
+        _clearSwap(slot);
+
+        // Hand the slot over. It stays paid: the deposit for it is still in the lease.
+        _tenants[slot] = msg.sender;
+        delete _slotPlusOne[departing];
+        _slotPlusOne[msg.sender] = slot + 1;
+        _transfer(departing, msg.sender, _shares[slot] / CENT);
+        emit SwapCompleted(slot, departing, msg.sender, toDeparting, toLandlord);
+
+        IERC20 coin = IERC20(address(stablecoin));
+        if (toDeparting != 0) coin.safeTransferFrom(msg.sender, departing, toDeparting);
+        if (toLandlord != 0) coin.safeTransferFrom(msg.sender, landlord, toLandlord);
     }
 
     /// @notice Turn down the incoming tenant (US-13). The request is deleted; the tenant

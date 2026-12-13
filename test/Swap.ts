@@ -1,12 +1,13 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
-import { deployFactory } from "../test-helpers/deploy.js";
-import { parseUnits, ZeroAddress, ZeroHash, sha256, toUtf8Bytes } from "ethers";
+import { deployFactory, deployClone } from "../test-helpers/deploy.js";
+import { getCreateAddress, parseUnits, ZeroAddress, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 
 // Sprint 3: roommate swap. T2: a tenant requests a swap (US-12) and can cancel it (US-18).
 // T3: the landlord approves or rejects it (US-13); approval opens the claim window.
 // T4: the landlord files damage claims during the window, or closes it early (US-14).
+// T5: the incoming tenant pays and takes over the slot in one transaction (US-15, US-16).
 
 const usd = (amount: string) => parseUnits(amount, 6);
 const DAY = 86_400n;
@@ -16,7 +17,7 @@ const REQUESTED = 1n; // SwapStatus.Requested
 const APPROVED = 2n; // SwapStatus.Approved
 const CLAIM_WINDOW = 3n * DAY;
 
-describe("Roommate swap (US-12, US-13, US-14, US-18)", () => {
+describe("Roommate swap (US-12 to US-16, US-18)", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any, newcomer: any, newcomer2: any;
@@ -445,5 +446,262 @@ describe("Roommate swap (US-12, US-13, US-14, US-18)", () => {
     const s = await lease.swapOf(0);
     assert.equal(s.claimsTotal, 0n);
     assert.equal(s.incoming, newcomer2.address);
+  });
+
+  // ───────── US-15: atomic completion ─────────
+
+  // t1's slot (share $600) swapping to newcomer at `price`, approved, with `claims` filed
+  // and the window closed. The newcomer has the price and has approved the lease for it.
+  async function readySwap(price = usd("600"), claims: bigint[] = []) {
+    const lease = await activeLease();
+    await request(lease, t1, newcomer, price);
+    await approve(lease, 0);
+    for (const amount of claims) await claim(lease, amount);
+    await goTo((await lease.swapOf(0)).claimsCloseAt);
+    await (await usdc.faucet(newcomer.address, price)).wait();
+    await (await usdc.connect(newcomer).approve(await lease.getAddress(), price)).wait();
+    return lease;
+  }
+
+  const complete = async (lease: any, who = newcomer) => (await lease.connect(who).completeSwap(0)).wait();
+
+  it("US-15: the newcomer pays; the leaver gets price minus claims, the landlord gets the claims", async () => {
+    const lease = await readySwap(usd("650"), [usd("100"), usd("20.50")]);
+    const [t1Before, landlordBefore, newcomerBefore] = await Promise.all(
+      [t1, landlord, newcomer].map((w) => usdc.balanceOf(w.address)),
+    );
+    const receipt = await complete(lease);
+
+    assert.equal(await usdc.balanceOf(t1.address), t1Before + usd("529.50"));
+    assert.equal(await usdc.balanceOf(landlord.address), landlordBefore + usd("120.50"));
+    assert.equal(await usdc.balanceOf(newcomer.address), newcomerBefore - usd("650"));
+
+    const [ev] = eventsNamed(lease, receipt, "SwapCompleted");
+    assert.equal(ev.slot, 0n);
+    assert.equal(ev.departing, t1.address);
+    assert.equal(ev.incoming, newcomer.address);
+    assert.equal(ev.paidToDeparting, usd("529.50"));
+    assert.equal(ev.paidToLandlord, usd("120.50"));
+  });
+
+  it("US-15: the share tokens and the slot move to the newcomer in the same transaction", async () => {
+    const lease = await readySwap();
+    await complete(lease);
+
+    assert.equal(await lease.balanceOf(t1.address), 0n);
+    assert.equal(await lease.balanceOf(newcomer.address), 60_000n);
+    assert.equal(await lease.totalSupply(), 150_000n);
+    const [tenants, shares, paid] = await lease.getTenants();
+    assert.deepEqual([...tenants], [newcomer.address, t2.address, t3.address]);
+    assert.deepEqual([...shares], [usd("600"), usd("450"), usd("450")]);
+    assert.deepEqual([...paid], [true, true, true]);
+    assert.equal(await lease.isTenant(t1.address), false);
+    assert.equal(await lease.isTenant(newcomer.address), true);
+    assert.equal(await lease.hasPaid(newcomer.address), true);
+    assert.equal(await lease.shareOf(newcomer.address), usd("600"));
+    assert.equal((await lease.termsFor(t1.address)).isTenant, false);
+  });
+
+  it("US-15: the deposit stays in the lease and the invariant holds", async () => {
+    const lease = await readySwap(usd("700"), [usd("250")]);
+    const held = await usdc.balanceOf(await lease.getAddress());
+    await assertInvariant(lease);
+    await complete(lease);
+    assert.equal(await usdc.balanceOf(await lease.getAddress()), held);
+    assert.equal(await lease.fundedAmount(), usd("1500"));
+    await assertInvariant(lease);
+    assert.equal(await lease.state(), 1n); // still Active
+  });
+
+  it("US-15: with no claims the leaver gets the whole price; with claims equal to the share the landlord gets them", async () => {
+    const clean = await readySwap(usd("640"));
+    const t1Before = await usdc.balanceOf(t1.address);
+    const landlordBefore = await usdc.balanceOf(landlord.address);
+    await complete(clean);
+    assert.equal(await usdc.balanceOf(t1.address), t1Before + usd("640"));
+    assert.equal(await usdc.balanceOf(landlord.address), landlordBefore);
+
+    // Claims take the whole $600 share at a $600 price: the leaver gets nothing.
+    const full = await readySwap(usd("600"), [usd("600")]);
+    const t1Before2 = await usdc.balanceOf(t1.address);
+    const landlordBefore2 = await usdc.balanceOf(landlord.address);
+    const receipt = await complete(full);
+    assert.equal(await usdc.balanceOf(t1.address), t1Before2);
+    assert.equal(await usdc.balanceOf(landlord.address), landlordBefore2 + usd("600"));
+    assert.equal(eventsNamed(full, receipt, "SwapCompleted")[0].paidToDeparting, 0n);
+  });
+
+  it("US-15: only the named newcomer can complete", async () => {
+    const lease = await readySwap();
+    for (const who of [t1, t2, landlord, arbitrator, stranger, newcomer2]) {
+      await assert.rejects(lease.connect(who).completeSwap(0), /NotIncoming/);
+    }
+  });
+
+  it("US-15: the swap must be approved and its window closed", async () => {
+    const lease = await activeLease();
+    await assert.rejects(lease.connect(newcomer).completeSwap(0), /WrongSwapStatus/); // no swap
+    await request(lease, t1, newcomer, usd("600"));
+    await assert.rejects(lease.connect(newcomer).completeSwap(0), /WrongSwapStatus/); // not approved
+    await approve(lease, 0);
+    await (await usdc.faucet(newcomer.address, usd("600"))).wait();
+    await (await usdc.connect(newcomer).approve(await lease.getAddress(), usd("600"))).wait();
+
+    // One second before the close it is refused; at the close it goes through.
+    const closeAt = (await lease.swapOf(0)).claimsCloseAt;
+    await ethers.provider.send("evm_setNextBlockTimestamp", [Number(closeAt - 1n)]);
+    await assert.rejects(lease.connect(newcomer).completeSwap(0, { gasLimit: 500_000 }), /ClaimWindowOpen/);
+    await ethers.provider.send("evm_setNextBlockTimestamp", [Number(closeAt)]);
+    await complete(lease);
+    assert.equal(await lease.isTenant(newcomer.address), true);
+  });
+
+  it("US-15: after the landlord closes the window early, the newcomer can complete at once", async () => {
+    const lease = await activeLease();
+    await request(lease, t1, newcomer, usd("600"));
+    await approve(lease, 0);
+    await claim(lease, usd("30"));
+    await (await lease.connect(landlord).closeClaims(0)).wait();
+    await (await usdc.faucet(newcomer.address, usd("600"))).wait();
+    await (await usdc.connect(newcomer).approve(await lease.getAddress(), usd("600"))).wait();
+    await complete(lease);
+    assert.equal(await lease.isTenant(newcomer.address), true);
+  });
+
+  it("US-15: a short allowance or balance reverts and nothing moves", async () => {
+    const lease = await readySwap(usd("600"), [usd("100")]);
+    await (await usdc.connect(newcomer).approve(await lease.getAddress(), usd("599.99"))).wait();
+    await assert.rejects(lease.connect(newcomer).completeSwap(0), /ERC20InsufficientAllowance/);
+
+    // Enough allowance, but the newcomer moved most of the money away.
+    await (await usdc.connect(newcomer).approve(await lease.getAddress(), usd("600"))).wait();
+    const balance = await usdc.balanceOf(newcomer.address);
+    await (await usdc.connect(newcomer).transfer(stranger.address, balance - usd("10"))).wait();
+    await assert.rejects(lease.connect(newcomer).completeSwap(0), /ERC20InsufficientBalance/);
+
+    assert.equal(await lease.isTenant(t1.address), true);
+    assert.equal(await lease.balanceOf(t1.address), 60_000n);
+    assert.equal((await lease.swapOf(0)).status, APPROVED);
+    assert.equal((await lease.swapOf(0)).claimsTotal, usd("100"));
+  });
+
+  // ───────── US-16: the newcomer starts clean ─────────
+
+  it("US-16: the swap is gone; no claims against the old share after completion", async () => {
+    const lease = await readySwap(usd("600"), [usd("80")]);
+    await complete(lease);
+    const s = await lease.swapOf(0);
+    assert.equal(s.status, NONE);
+    assert.equal(s.claimsTotal, 0n);
+    await assert.rejects(claim(lease, usd("10")), /WrongSwapStatus/);
+    await assert.rejects(lease.connect(landlord).closeClaims(0), /WrongSwapStatus/);
+  });
+
+  it("US-16: the newcomer can swap again like any tenant; the leaver no longer can", async () => {
+    const lease = await readySwap();
+    await complete(lease);
+
+    await assert.rejects(lease.connect(t1).requestSwap(stranger.address, usd("600")), /NotTenant/);
+    await assert.rejects(lease.connect(t1).cancelSwap(0), /NotTenant/);
+
+    // A fresh swap on the same slot starts with no claims. The leaver is no longer a
+    // tenant, so it could even be named as a replacement.
+    await request(lease, newcomer, t1, usd("600"));
+    await approve(lease, 0);
+    const s = await lease.swapOf(0);
+    assert.equal(s.incoming, t1.address);
+    assert.equal(s.claimsTotal, 0n);
+  });
+
+  it("US-16: the newcomer's share tokens still can't be transferred (US-11)", async () => {
+    const lease = await readySwap();
+    await complete(lease);
+    await assert.rejects(lease.connect(newcomer).transfer(t1.address, 1n), /TransfersDisabled/);
+    await assert.rejects(lease.connect(t1).transfer(newcomer.address, 0n), /TransfersDisabled/);
+  });
+
+  // ───────── Reentrancy ─────────
+
+  describe("a departing tenant can't re-enter while being paid", () => {
+    let coin: any;
+    const COMPLETE_SWAP = 3; // ReentrantTenant.Attack
+    const REQUEST_SWAP = 4;
+
+    before(async () => {
+      coin = await ethers.deployContract("HookCoin");
+    });
+
+    // A HookCoin lease where slot 0 is an attacker contract and slot 1 is t2, both paid.
+    // The attacker asks to swap to newcomer at $600, the landlord approves and closes the
+    // window, and the newcomer is ready to pay. The coin calls the attacker back when paid.
+    async function attackSetup() {
+      const nonce = await ethers.provider.getTransactionCount(landlord.address);
+      const attackerNonce = await ethers.provider.getTransactionCount(t3.address);
+      const leaseAddress = getCreateAddress({ from: landlord.address, nonce });
+      const attackerAddress = getCreateAddress({ from: t3.address, nonce: attackerNonce });
+
+      const now = BigInt((await ethers.provider.getBlock("latest"))!.timestamp);
+      const p = {
+        monthlyRent: usd("1500"),
+        depositTotal: usd("1000"),
+        tenants: [attackerAddress, t2.address],
+        shares: [usd("600"), usd("400")],
+        arbitrator: arbitrator.address,
+        fundingDeadline: now + 7n * DAY,
+        leaseEnd: now + 365n * DAY,
+        moveInReportHash: ZeroHash,
+        moveInReportURI: "",
+      };
+      const lease = await deployClone(ethers, await factory.implementation(), landlord);
+      assert.equal(await lease.getAddress(), leaseAddress);
+      await (await lease.initialize(0n, landlord.address, await coin.getAddress(), p)).wait();
+      const attacker = await ethers.deployContract("ReentrantTenant", [leaseAddress, await coin.getAddress()], t3);
+      assert.equal(await attacker.getAddress(), attackerAddress);
+
+      await (await coin.faucet(attackerAddress, usd("600"))).wait();
+      await (await attacker.fund(usd("600"))).wait();
+      await (await coin.faucet(t2.address, usd("400"))).wait();
+      await (await coin.connect(t2).approve(leaseAddress, usd("400"))).wait();
+      await (await lease.connect(t2).fund()).wait();
+
+      await (await attacker.requestSwap(newcomer.address, usd("600"))).wait();
+      await (await lease.connect(landlord).approveSwap(0)).wait();
+      await (await lease.connect(landlord).closeClaims(0)).wait();
+      await (await coin.faucet(newcomer.address, usd("600"))).wait();
+      await (await coin.connect(newcomer).approve(leaseAddress, usd("600"))).wait();
+      await (await coin.setHooked(attackerAddress, true)).wait();
+      return { lease, attacker, newcomerBalance: await coin.balanceOf(newcomer.address) };
+    }
+
+    async function assertNothingMoved(lease: any, attacker: any, newcomerBalance: bigint) {
+      const attackerAddress = await attacker.getAddress();
+      assert.equal(await lease.isTenant(attackerAddress), true);
+      assert.equal(await lease.isTenant(newcomer.address), false);
+      assert.equal(await lease.balanceOf(attackerAddress), 60_000n);
+      assert.equal(await coin.balanceOf(attackerAddress), 0n);
+      assert.equal(await coin.balanceOf(newcomer.address), newcomerBalance);
+      assert.equal((await lease.swapOf(0)).status, APPROVED);
+    }
+
+    it("re-entering completeSwap is blocked", async () => {
+      const { lease, attacker, newcomerBalance } = await attackSetup();
+      await (await attacker.setAttack(COMPLETE_SWAP)).wait();
+      await assert.rejects(lease.connect(newcomer).completeSwap(0), /ReentrancyGuardReentrantCall/);
+      await assertNothingMoved(lease, attacker, newcomerBalance);
+    });
+
+    it("selling the slot again from inside the payment fails: it has already changed hands", async () => {
+      const { lease, attacker, newcomerBalance } = await attackSetup();
+      await (await attacker.setAttack(REQUEST_SWAP)).wait();
+      await assert.rejects(lease.connect(newcomer).completeSwap(0), /NotTenant/);
+      await assertNothingMoved(lease, attacker, newcomerBalance);
+    });
+
+    it("the same contract tenant is paid normally when it doesn't attack", async () => {
+      const { lease, attacker } = await attackSetup();
+      await (await lease.connect(newcomer).completeSwap(0)).wait();
+      assert.equal(await coin.balanceOf(await attacker.getAddress()), usd("600"));
+      assert.equal(await lease.isTenant(newcomer.address), true);
+    });
   });
 });
