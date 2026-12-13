@@ -165,6 +165,13 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     event DeductionCharged(uint256 indexed id, uint256 indexed slot, address indexed tenant, uint256 amount);
     /// @notice The landlord closed the deduction window before day 14.
     event DeductionsClosed(uint64 closedAt);
+    /// @notice A tenant burned their share tokens for `amount`: their share minus the
+    ///         `deducted` total charged to their slot (US-21, US-22).
+    event Redeemed(address indexed tenant, uint256 indexed slot, uint256 amount, uint256 deducted);
+    /// @notice The landlord took every deduction charged (US-20).
+    event DeductionsCollected(uint256 amount);
+    /// @notice Every coin has been paid out: tenants redeemed and deductions collected.
+    event LeaseSettled();
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -208,6 +215,9 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error DeductionWindowClosed();
     error BadSlots(uint8 slots);
     error DeductionsExceedShare(uint256 slot, uint256 total, uint256 share);
+    error DeductionWindowOpen(uint64 deductionsCloseAt);
+    error NothingToRedeem();
+    error NothingToCollect();
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -663,6 +673,43 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         emit DeductionsClosed(closedAt);
     }
 
+    /// @notice Take your deposit back once the deduction window has closed (US-21, US-22):
+    ///         your share minus the deductions charged to your slot. All your share tokens
+    ///         are burned; since deductions already burned their part, you are paid one cent
+    ///         per token. With no deductions that is 100% of your share (US-21).
+    /// @dev Pull, so one tenant who never redeems can't hold up anyone else. Checks →
+    ///      effects → interactions, and nonReentrant.
+    function redeem() external nonReentrant inState(LeaseState.Vacated) {
+        _requireWindowClosed();
+        uint256 tokens = balanceOf(msg.sender);
+        // Only tenants hold share tokens, and they can't be transferred (US-11).
+        if (tokens == 0) revert NothingToRedeem();
+        uint256 slot = _slotPlusOne[msg.sender] - 1;
+
+        uint256 amount = tokens * CENT;
+        fundedAmount -= amount;
+        _burn(msg.sender, tokens);
+        emit Redeemed(msg.sender, slot, amount, deducted[slot]);
+        _settleIfDone();
+
+        IERC20(address(stablecoin)).safeTransfer(msg.sender, amount);
+    }
+
+    /// @notice Take every deduction charged to the tenants, once the deduction window has
+    ///         closed (US-20). Independent of the tenants: you don't wait for them to redeem.
+    function collectDeductions() external nonReentrant onlyLandlord inState(LeaseState.Vacated) {
+        _requireWindowClosed();
+        uint256 amount = deductionsOwed;
+        if (amount == 0) revert NothingToCollect();
+
+        deductionsOwed = 0;
+        fundedAmount -= amount;
+        emit DeductionsCollected(amount);
+        _settleIfDone();
+
+        IERC20(address(stablecoin)).safeTransfer(landlord, amount);
+    }
+
     /// @notice Number of deduction lines filed; line IDs run from 0 to this minus 1.
     function deductionCount() external view returns (uint256) {
         return deductions.length;
@@ -752,6 +799,18 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
             address tenant = _tenants[i];
             _burn(tenant, part / CENT);
             emit DeductionCharged(id, i, tenant, part);
+        }
+    }
+
+    function _requireWindowClosed() private view {
+        if (block.timestamp < deductionsCloseAt) revert DeductionWindowOpen(deductionsCloseAt);
+    }
+
+    /// @dev The last payout of a vacated lease settles it: nothing is left to pay anyone.
+    function _settleIfDone() private {
+        if (fundedAmount == 0) {
+            state = LeaseState.Settled;
+            emit LeaseSettled();
         }
     }
 

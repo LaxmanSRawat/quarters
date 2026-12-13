@@ -1,7 +1,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { network } from "hardhat";
-import { deployFactory } from "../test-helpers/deploy.js";
+import { deployFactory, deployClone } from "../test-helpers/deploy.js";
 import { parseUnits, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 
 // Sprint 4: move-out and redemption.
@@ -9,6 +9,8 @@ import { parseUnits, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 //     starts the 14-day deduction clock and cancels open swaps (US-19).
 // T3: within the window the landlord files itemized deductions against one tenant or
 //     spread across several by share, or closes the window early (US-20).
+// T4: after the window each tenant redeems their share minus their deductions (100% if
+//     none were filed), and the landlord collects the deductions (US-21, US-22).
 
 const usd = (amount: string) => parseUnits(amount, 6);
 const DAY = 86_400n;
@@ -16,6 +18,7 @@ const CENT = 10_000n;
 const FUNDING = 0n;
 const ACTIVE = 1n;
 const VACATED = 2n;
+const SETTLED = 3n;
 const NONE = 0n; // SwapStatus.None
 const DEDUCTION_WINDOW = 14n * DAY;
 const GAS = { gasLimit: 500_000 }; // a fixed limit skips estimation, so a revert is mined at the set time
@@ -96,6 +99,20 @@ describe("Move-out (US-19 to US-22)", () => {
   const deduct = async (lease: any, amount: bigint, slots: number, description = "Wall repair", uri = "") =>
     (await lease.connect(landlord).fileDeduction(amount, slots, description, evidence, uri)).wait();
   const tokens = (lease: any, who: any) => lease.balanceOf(who.address);
+  const coins = (who: any) => usdc.balanceOf(who.address);
+
+  // Mine a block at the end of the deduction window, so redeem and collect are open.
+  async function closeWindow(lease: any) {
+    await nextBlockAt(await lease.deductionsCloseAt());
+    await ethers.provider.send("evm_mine", []);
+  }
+
+  // Redeem as `tenant`; returns what they were paid.
+  async function redeem(lease: any, tenant: any) {
+    const before = await coins(tenant);
+    await (await lease.connect(tenant).redeem()).wait();
+    return (await coins(tenant)) - before;
+  }
 
   function eventsNamed(lease: any, receipt: any, name: string) {
     return receipt.logs
@@ -349,5 +366,254 @@ describe("Move-out (US-19 to US-22)", () => {
       await assert.rejects(lease.connect(who).fileDeduction(usd("10"), SLOT0, "x", evidence, ""), /NotLandlord/);
       await assert.rejects(lease.connect(who).closeDeductions(), /NotLandlord/);
     }
+  });
+
+  // ───────── T4, US-21 / US-22: redeem and collect ─────────
+
+  it("US-21: with no deductions, every tenant redeems 100% after day 14 and the lease settles", async () => {
+    const lease = await vacatedLease();
+    await closeWindow(lease);
+
+    for (const [tenant, share] of [[t1, "600"], [t2, "450"], [t3, "450"]] as const) {
+      const before = await coins(tenant);
+      const receipt = await (await lease.connect(tenant).redeem()).wait();
+      assert.equal((await coins(tenant)) - before, usd(share));
+      assert.equal(await tokens(lease, tenant), 0n);
+      const [ev] = eventsNamed(lease, receipt, "Redeemed");
+      assert.equal(ev.tenant, tenant.address);
+      assert.equal(ev.amount, usd(share));
+      assert.equal(ev.deducted, 0n);
+      await assertInvariant(lease);
+      assert.equal(eventsNamed(lease, receipt, "LeaseSettled").length, tenant === t3 ? 1 : 0);
+    }
+    assert.equal(await lease.state(), SETTLED);
+    assert.equal(await usdc.balanceOf(await lease.getAddress()), 0n);
+    await assert.rejects(lease.connect(landlord).collectDeductions(), /WrongState/);
+  });
+
+  it("US-21: redeeming or collecting before the window closes reverts; at the close it works", async () => {
+    const lease = await vacatedLease();
+    await deduct(lease, usd("50"), SLOT0);
+    const closeAt = await lease.deductionsCloseAt();
+    await assert.rejects(lease.connect(t1).redeem(), /DeductionWindowOpen/);
+    await assert.rejects(lease.connect(landlord).collectDeductions(), /DeductionWindowOpen/);
+
+    await nextBlockAt(closeAt - 1n);
+    await assert.rejects(lease.connect(t2).redeem(GAS), /DeductionWindowOpen/);
+    assert.equal(await tokens(lease, t2), usd("450") / CENT);
+
+    await nextBlockAt(closeAt);
+    const receipt = await (await lease.connect(landlord).collectDeductions()).wait();
+    assert.equal(await blockTime(receipt), closeAt);
+    assert.equal(await redeem(lease, t2), usd("450"));
+  });
+
+  it("US-21: if the landlord closes the window early, tenants redeem at once", async () => {
+    const lease = await vacatedLease();
+    await (await lease.connect(landlord).closeDeductions()).wait();
+    assert.equal(await redeem(lease, t2), usd("450"));
+  });
+
+  it("US-22: a tenant redeems their share minus their deductions; the landlord collects them", async () => {
+    const lease = await vacatedLease();
+    await deduct(lease, usd("120.50"), SLOT1);
+    await deduct(lease, usd("105"), SLOT0 | SLOT1); // 60 / 45
+    await closeWindow(lease);
+
+    const receipt = await (await lease.connect(t2).redeem()).wait();
+    const [ev] = eventsNamed(lease, receipt, "Redeemed");
+    assert.equal(ev.slot, 1n);
+    assert.equal(ev.amount, usd("284.50")); // 450 − 120.50 − 45
+    assert.equal(ev.deducted, usd("165.50"));
+    await assertInvariant(lease);
+    await assert.rejects(lease.connect(t2).redeem(), /NothingToRedeem/);
+    await assert.rejects(lease.connect(stranger).redeem(), /NothingToRedeem/);
+
+    for (const who of [t1, stranger, arbitrator]) {
+      await assert.rejects(lease.connect(who).collectDeductions(), /NotLandlord/);
+    }
+    const before = await coins(landlord);
+    const collect = await (await lease.connect(landlord).collectDeductions()).wait();
+    assert.equal((await coins(landlord)) - before, usd("225.50"));
+    assert.equal(eventsNamed(lease, collect, "DeductionsCollected")[0].amount, usd("225.50"));
+    assert.equal(await lease.deductionsOwed(), 0n);
+    await assertInvariant(lease);
+    await assert.rejects(lease.connect(landlord).collectDeductions(), /NothingToCollect/);
+
+    assert.equal(await redeem(lease, t1), usd("540"));
+    assert.equal(await lease.state(), VACATED);
+    assert.equal(await redeem(lease, t3), usd("450"));
+    assert.equal(await lease.state(), SETTLED);
+    assert.equal(await usdc.balanceOf(await lease.getAddress()), 0n);
+  });
+
+  it("US-22: a tenant charged their whole share has nothing to redeem; the lease still settles", async () => {
+    const lease = await vacatedLease();
+    await deduct(lease, usd("600"), SLOT0, "Flood damage");
+    await closeWindow(lease);
+
+    await assert.rejects(lease.connect(t1).redeem(), /NothingToRedeem/);
+    await redeem(lease, t2);
+    await redeem(lease, t3);
+    assert.equal(await lease.state(), VACATED); // the landlord's $600 is still in it
+    await (await lease.connect(landlord).collectDeductions()).wait();
+    assert.equal(await lease.state(), SETTLED);
+  });
+
+  it("US-22: the order of redeems and the collect doesn't matter; the lease always ends empty", async () => {
+    const orders = [
+      ["landlord", "t1", "t2", "t3"],
+      ["t1", "landlord", "t3", "t2"],
+      ["t3", "t2", "t1", "landlord"],
+    ];
+    for (const order of orders) {
+      const lease = await vacatedLease(["333.34", "333.33", "333.33"]);
+      await deduct(lease, usd("100"), ALL);
+      await deduct(lease, usd("33"), SLOT2);
+      await closeWindow(lease);
+      const who: Record<string, any> = { t1, t2, t3 };
+      for (const step of order) {
+        if (step === "landlord") await (await lease.connect(landlord).collectDeductions()).wait();
+        else await (await lease.connect(who[step]).redeem()).wait();
+        await assertInvariant(lease);
+      }
+      assert.equal(await lease.state(), SETTLED, order.join(", "));
+      assert.equal(await usdc.balanceOf(await lease.getAddress()), 0n);
+      assert.equal(await lease.fundedAmount(), 0n);
+    }
+  });
+
+  it("US-22: with no deductions there is nothing to collect", async () => {
+    const lease = await vacatedLease();
+    await closeWindow(lease);
+    await assert.rejects(lease.connect(landlord).collectDeductions(), /NothingToCollect/);
+  });
+
+  it("US-16 carry-over: after a swap the newcomer is charged and redeems the slot, not the leaver", async () => {
+    const lease = await activeLease();
+    await (await lease.connect(t1).requestSwap(newcomer.address, usd("600"))).wait();
+    await (await lease.connect(landlord).approveSwap(0)).wait();
+    await (await lease.connect(landlord).closeClaims(0)).wait();
+    await (await usdc.faucet(newcomer.address, usd("600"))).wait();
+    await (await usdc.connect(newcomer).approve(await lease.getAddress(), usd("600"))).wait();
+    await (await lease.connect(newcomer).completeSwap(0)).wait();
+
+    await (await lease.connect(landlord).vacate()).wait();
+    const receipt = await deduct(lease, usd("75"), SLOT0, "Carpet stain");
+    assert.equal(eventsNamed(lease, receipt, "DeductionCharged")[0].tenant, newcomer.address);
+    await closeWindow(lease);
+
+    await assert.rejects(lease.connect(t1).redeem(), /NothingToRedeem/);
+    assert.equal(await redeem(lease, newcomer), usd("525"));
+  });
+
+  it("US-22: once settled, nothing more can be filed, redeemed or collected", async () => {
+    const lease = await vacatedLease();
+    await (await lease.connect(landlord).closeDeductions()).wait();
+    for (const tenant of [t1, t2, t3]) await redeem(lease, tenant);
+    assert.equal(await lease.state(), SETTLED);
+    await assert.rejects(lease.connect(t1).redeem(), /WrongState/);
+    await assert.rejects(deduct(lease, usd("1"), SLOT0), /WrongState/);
+    await assert.rejects(lease.connect(landlord).vacate(), /WrongState/);
+  });
+
+  // ───────── Reentrancy ─────────
+
+  describe("nobody can re-enter while being paid at move-out", () => {
+    let coin: any;
+    const REDEEM = 5; // ReentrantTenant.Attack
+    const COLLECT = 6;
+
+    before(async () => {
+      coin = await ethers.deployContract("HookCoin");
+    });
+
+    // A vacated HookCoin lease of $1,000 split 600 / 400, with $100 charged to slot 0 and
+    // the window closed. The attacker contract is the tenant in slot 0 or the landlord,
+    // and the coin calls it back when it is paid.
+    async function attackSetup(role: "tenant" | "landlord") {
+      const lease = await deployClone(ethers, await factory.implementation(), landlord);
+      const leaseAddress = await lease.getAddress();
+      const attacker = await ethers.deployContract("ReentrantTenant", [leaseAddress, await coin.getAddress()], t3);
+      const attackerAddress = await attacker.getAddress();
+      const tenant0 = role === "tenant" ? attackerAddress : t1.address;
+      const owner = role === "landlord" ? attackerAddress : landlord.address;
+
+      const now = BigInt((await ethers.provider.getBlock("latest"))!.timestamp);
+      const p = {
+        monthlyRent: usd("1500"),
+        depositTotal: usd("1000"),
+        tenants: [tenant0, t2.address],
+        shares: [usd("600"), usd("400")],
+        arbitrator: arbitrator.address,
+        fundingDeadline: now + 7n * DAY,
+        leaseEnd: now + 365n * DAY,
+        moveInReportHash: ZeroHash,
+        moveInReportURI: "",
+      };
+      await (await lease.initialize(0n, owner, await coin.getAddress(), p)).wait();
+
+      if (role === "tenant") {
+        await (await coin.faucet(attackerAddress, usd("600"))).wait();
+        await (await attacker.fund(usd("600"))).wait();
+      } else {
+        await (await coin.faucet(t1.address, usd("600"))).wait();
+        await (await coin.connect(t1).approve(leaseAddress, usd("600"))).wait();
+        await (await lease.connect(t1).fund()).wait();
+      }
+      await (await coin.faucet(t2.address, usd("400"))).wait();
+      await (await coin.connect(t2).approve(leaseAddress, usd("400"))).wait();
+      await (await lease.connect(t2).fund()).wait();
+
+      const asLandlord = async (fn: string, args: unknown[] = []) => {
+        if (role === "landlord") {
+          await (await attacker.exec(lease.interface.encodeFunctionData(fn, args))).wait();
+        } else {
+          await (await lease.connect(landlord).getFunction(fn)(...args)).wait();
+        }
+      };
+      await asLandlord("vacate");
+      await asLandlord("fileDeduction", [usd("100"), SLOT0, "Broken door", evidence, ""]);
+      await asLandlord("closeDeductions");
+      await (await coin.setHooked(attackerAddress, true)).wait();
+      return { lease, attacker, attackerAddress };
+    }
+
+    it("a tenant re-entering redeem is blocked", async () => {
+      const { lease, attacker, attackerAddress } = await attackSetup("tenant");
+      await (await attacker.setAttack(REDEEM)).wait();
+      await assert.rejects(attacker.exec(lease.interface.encodeFunctionData("redeem")), /ReentrancyGuardReentrantCall/);
+      assert.equal(await lease.balanceOf(attackerAddress), usd("500") / CENT);
+      assert.equal(await coin.balanceOf(attackerAddress), 0n);
+      assert.equal(await lease.fundedAmount(), usd("1000"));
+    });
+
+    it("a tenant re-entering collectDeductions from redeem is blocked", async () => {
+      const { lease, attacker } = await attackSetup("tenant");
+      await (await attacker.setAttack(COLLECT)).wait();
+      await assert.rejects(attacker.exec(lease.interface.encodeFunctionData("redeem")), /ReentrancyGuardReentrantCall/);
+      assert.equal(await lease.deductionsOwed(), usd("100"));
+    });
+
+    it("a landlord re-entering collectDeductions is blocked", async () => {
+      const { lease, attacker, attackerAddress } = await attackSetup("landlord");
+      await (await attacker.setAttack(COLLECT)).wait();
+      await assert.rejects(
+        attacker.exec(lease.interface.encodeFunctionData("collectDeductions")),
+        /ReentrancyGuardReentrantCall/,
+      );
+      assert.equal(await lease.deductionsOwed(), usd("100"));
+      assert.equal(await coin.balanceOf(attackerAddress), 0n);
+    });
+
+    it("the same contracts are paid normally when they don't attack", async () => {
+      const t = await attackSetup("tenant");
+      await (await t.attacker.exec(t.lease.interface.encodeFunctionData("redeem"))).wait();
+      assert.equal(await coin.balanceOf(t.attackerAddress), usd("500"));
+
+      const l = await attackSetup("landlord");
+      await (await l.attacker.exec(l.lease.interface.encodeFunctionData("collectDeductions"))).wait();
+      assert.equal(await coin.balanceOf(l.attackerAddress), usd("100"));
+    });
   });
 });

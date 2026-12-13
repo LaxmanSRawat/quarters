@@ -9,18 +9,24 @@ interface ILease {
     function withdrawRefund() external;
     function requestSwap(address incoming, uint256 price) external returns (uint256);
     function completeSwap(uint256 slot) external;
+    function redeem() external;
+    function collectDeductions() external;
 }
 
 /// @notice Test-only malicious tenant. When the coin calls it back during a refund, it
 ///         tries to take the refund a second time. As the departing tenant of a swap, when
 ///         it is paid it tries to re-enter completeSwap, or to sell its old slot again.
+///         At move-out it tries to redeem twice, or, as the landlord, to collect the
+///         deductions twice (sprint 4).
 contract ReentrantTenant {
     enum Attack {
         None,
         WithdrawRefund,
         WalkAway,
         CompleteSwap,
-        RequestSwap
+        RequestSwap,
+        Redeem,
+        CollectDeductions
     }
 
     ILease public immutable lease;
@@ -53,6 +59,17 @@ contract ReentrantTenant {
         lease.requestSwap(incoming, price);
     }
 
+    /// @notice Call the lease with any calldata, bubbling up its revert. Lets the tests
+    ///         use this contract as the landlord (vacate, fileDeduction, ...).
+    function exec(bytes calldata data) external {
+        (bool ok, bytes memory ret) = address(lease).call(data);
+        if (!ok) {
+            assembly {
+                revert(add(ret, 32), mload(ret))
+            }
+        }
+    }
+
     function onTokenReceived() external {
         if (msg.sender != address(coin)) return;
         Attack a = attack;
@@ -61,5 +78,7 @@ contract ReentrantTenant {
         else if (a == Attack.WalkAway) lease.walkAway();
         else if (a == Attack.CompleteSwap) lease.completeSwap(0);
         else if (a == Attack.RequestSwap) lease.requestSwap(address(0xBEEF), 1_000_000e6); // a valid price: only the handover can stop it
+        else if (a == Attack.Redeem) lease.redeem();
+        else if (a == Attack.CollectDeductions) lease.collectDeductions();
     }
 }
