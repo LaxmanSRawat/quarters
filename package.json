@@ -13,6 +13,7 @@
     "node": "hardhat node",
     "deploy:local": "hardhat run scripts/deploy.ts --network localhost",
     "demo:move-out": "hardhat run scripts/demo-move-out.ts",
+    "demo:disputes": "hardhat run scripts/demo-disputes.ts",
     "deploy:sepolia": "hardhat run scripts/deploy-sepolia.ts --network sepolia",
     "verify:sepolia": "hardhat run scripts/verify-sepolia.ts --network sepolia",
     "sample:sepolia": "hardhat run scripts/sample-lease-sepolia.ts --network sepolia"

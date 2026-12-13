@@ -1,6 +1,6 @@
 # Roommate Deposit Escrow
 
-CS-9223 Blockchain class project. A rental security deposit held in a smart contract, with each roommate's share issued as a non-transferable token that moves only through a landlord-approved swap. The swap includes a damage checkpoint. The contract also enforces New York's 14-day itemized-deduction rule (GOL § 7-108).
+CS-9223 Blockchain class project. A rental security deposit held in a smart contract, with each roommate's share issued as a non-transferable token that moves only through a landlord-approved swap. The swap includes a damage checkpoint. The contract also enforces New York's 14-day itemized-deduction rule (GOL § 7-108). A tenant can dispute a deduction or a swap claim. Only the disputed amount is then locked, and the arbitrator named in the lease splits it.
 
 Proof of concept on a testnet. Not legal advice and not a production product.
 
@@ -27,9 +27,18 @@ Move-out demo (a fresh set on a throwaway chain): one lease with itemized deduct
 npm run demo:move-out
 ```
 
+Dispute demo (sprint 5, also on a throwaway chain):
+- Two tenants dispute move-out deductions. The arbitrator splits one dispute. The other goes undecided for 30 days and is released to the tenant.
+- A departing roommate disputes one swap claim.
+- The admin pauses new leases while an existing lease carries on.
+
+```sh
+npm run demo:disputes
+```
+
 ## Sepolia
 
-Deployed and verified on Etherscan on 2026-12-13 (sprint 4; addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract. `LeaseLens` holds the read-only views (`termsFor(lease, account)`, `getTenants(lease)`, `getDeductions(lease)`) for any lease.
+Deployed and verified on Etherscan on 2026-12-13 (sprint 4; addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract. `LeaseLens` holds the read-only views (`termsFor(lease, account)`, `getTenants(lease)`, `getDeductions(lease)`) for any lease. This set predates sprint 5, so it has no disputes and no pause; the sprint 5 redeploy (T8) replaces it.
 
 | Contract | Address |
 | --- | --- |
@@ -64,10 +73,10 @@ The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1`
 
 | Path | Contents |
 | --- | --- |
-| `contracts/` | `LeaseFactory`, `LeaseEscrow` (each lease is a clone of one implementation), `LeaseLens` (read-only views such as `termsFor`), shared types, `MockUSDC` test stablecoin |
+| `contracts/` | `LeaseFactory` (pausable by the admin), `LeaseEscrow` (each lease is a clone of one implementation), `LeaseLens` (read-only views such as `termsFor` and `getDisputes`), shared types, `MockUSDC` test stablecoin |
 | `test/` | Hardhat `node:test` tests |
 | `test-helpers/` | Deploy helpers shared by the tests |
-| `scripts/` | Deploy scripts and the move-out demo |
+| `scripts/` | Deploy scripts and the move-out and dispute demos |
 | `docs/plan/` | Sprint plans per group of user stories |
 
 ## Plan
@@ -76,11 +85,5 @@ The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1`
 - Sprint 2, funding (US-06 to US-09, US-11, refunds): [docs/plan/sprint-2-funding.md](docs/plan/sprint-2-funding.md)
 - Sprint 3, roommate swap (US-12 to US-16, US-18): [docs/plan/sprint-3-swap.md](docs/plan/sprint-3-swap.md)
 - Sprint 4, move-out and redemption (US-19 to US-22): [docs/plan/sprint-4-move-out.md](docs/plan/sprint-4-move-out.md)
-- Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
-- Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
-- Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
-- Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
-- Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
-- Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
 - Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
 - After the MVP (evidence locker, AI damage report): [docs/plan/backlog.md](docs/plan/backlog.md)
