@@ -32,8 +32,10 @@ const CONFIRMATIONS = 2;
 // ---- Preflight: nothing is sent until all of these pass. ----
 
 const record = JSON.parse(await readFile(RECORD, "utf8"));
-if (!record.contracts?.LeaseEscrow) {
-  throw new Error(`${RECORD} is from before the clones refactor. Run npm run deploy:sepolia first. No transactions sent.`);
+if (!record.contracts?.LeaseEscrow || !record.contracts?.LeaseLens) {
+  throw new Error(
+    `${RECORD} is from before sprint 4 (no LeaseLens). Deploy the new set with REDEPLOY=1 npm run deploy:sepolia first. No transactions sent.`,
+  );
 }
 const parse = (value: string, what: string) => {
   try {
@@ -116,7 +118,8 @@ if (!arbitrator) {
   console.log(`Sample lease  ${leaseAddress}  (id ${leaseId}, ${receipt!.gasUsed} gas, tx ${tx.hash})`);
 
   const lease = await ethers.getContractAt("LeaseEscrow", leaseAddress);
-  const [onChainTenants] = await lease.getTenants();
+  const lens = await ethers.getContractAt("LeaseLens", record.contracts.LeaseLens);
+  const [onChainTenants] = await lens.getTenants(leaseAddress);
   const checks: [string, unknown, unknown][] = [
     ["factory registers the lease", await factory.isLease(leaseAddress), true],
     ["lease is a clone of the implementation", await ethers.provider.getCode(leaseAddress), cloneRuntimeCode(record.contracts.LeaseEscrow)],

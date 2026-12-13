@@ -8,7 +8,7 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
-import {LeaseState, LeaseParams, LeaseTerms, SwapStatus, Swap} from "./LeaseTypes.sol";
+import {LeaseState, LeaseParams, SwapStatus, Swap} from "./LeaseTypes.sol";
 
 /// @title LeaseEscrow
 /// @notice Holds one apartment's security deposit and enforces its terms. The contract is
@@ -535,56 +535,18 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     }
 
     // ───────────────────────────── Reads (US-04) ─────────────────────────────
+    // Small reads only. The composite views for the UI (termsFor, getTenants) live in
+    // LeaseLens, built from these, so they don't take space in this contract (sprint 4 T1).
 
-    /// @notice The lease terms as `account` sees them: rent, their share, arbitrator,
-    ///         timer lengths, the move-in report, and any roommate swap they are part of,
-    ///         as the departing tenant or the incoming one.
-    /// @dev Takes an address rather than reading msg.sender, so the UI, a block explorer
-    ///      or a test can look up any account's view.
-    function termsFor(address account) external view returns (LeaseTerms memory t) {
-        uint256 slot = _slotPlusOne[account];
-        t.leaseId = leaseId;
-        t.landlord = landlord;
-        t.arbitrator = arbitrator;
-        t.stablecoin = address(stablecoin);
-        t.monthlyRent = monthlyRent;
-        t.depositTotal = depositTotal;
-        t.fundedAmount = fundedAmount;
-        t.isTenant = slot != 0;
-        t.myShare = slot == 0 ? 0 : _shares[slot - 1];
-        t.myPaid = slot != 0 && _paid[slot - 1];
-        t.state = state;
-        t.fundingDeadline = fundingDeadline;
-        t.leaseEnd = leaseEnd;
-        t.swapClaimWindow = SWAP_CLAIM_WINDOW;
-        t.deductionWindow = DEDUCTION_WINDOW;
-        t.moveInReportHash = moveInReportHash;
-        t.moveInReportURI = moveInReportURI;
-
-        // A wallet is never both a tenant and an incoming tenant (requestSwap refuses it).
-        uint256 incomingSlot = _incomingSlotPlusOne[account];
-        if (slot != 0 && _swaps[slot - 1].status != SwapStatus.None) {
-            t.mySwapSlot = slot - 1;
-            t.mySwap = _swaps[slot - 1];
-        } else if (incomingSlot != 0) {
-            t.mySwapSlot = incomingSlot - 1;
-            t.mySwap = _swaps[incomingSlot - 1];
-            t.isIncoming = true;
-        }
+    /// @notice Number of slots, open ones included. Fixed at creation.
+    function tenantCount() external view returns (uint256) {
+        return _tenants.length;
     }
 
-    /// @notice Every slot's tenant, share and whether it's paid, in creation order. An open
-    ///         slot (after a walk-away, US-26) shows the zero address with its share unchanged.
-    function getTenants()
-        external
-        view
-        returns (address[] memory tenants, uint256[] memory shares, bool[] memory paid)
-    {
-        paid = new bool[](_tenants.length);
-        for (uint256 i; i < paid.length; ++i) {
-            paid[i] = _paid[i];
-        }
-        return (_tenants, _shares, paid);
+    /// @notice Slot `index`: its tenant (zero address if open after a walk-away, US-26),
+    ///         its share and whether that share is paid in. Reverts past the last slot.
+    function slotAt(uint256 index) external view returns (address tenant, uint256 share, bool paid) {
+        return (_tenants[index], _shares[index], _paid[index]);
     }
 
     /// @notice Whether `account` is a current tenant whose share is paid in.

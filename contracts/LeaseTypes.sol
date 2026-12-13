@@ -26,6 +26,7 @@ struct LeaseParams {
 }
 
 /// @notice Everything a tenant needs to review before paying (US-04), from one account's view.
+/// @dev Returned by LeaseLens.termsFor(lease, account).
 struct LeaseTerms {
     uint256 leaseId;
     address landlord;

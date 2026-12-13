@@ -8,7 +8,8 @@ import hre from "hardhat";
 //   EIP-3860: deployment (init) code ≤ 49,152 bytes.
 // Since sprint 3 T1, leases are EIP-1167 clones, so LeaseFactory no longer carries
 // LeaseEscrow's code and each contract has the whole budget to itself. LeaseEscrow is
-// now the one to watch as the swap, move-out and dispute code lands.
+// now the one to watch as the swap, move-out and dispute code lands. Since sprint 4 T1
+// its composite views live in LeaseLens, which is checked here too.
 
 const DEPLOYED_BUDGET = 22 * 1024;
 const INITCODE_LIMIT = 49_152;
@@ -16,7 +17,7 @@ const INITCODE_LIMIT = 49_152;
 const bytes = (hex: string) => (hex.length - 2) / 2;
 
 describe("Contract size (T7)", () => {
-  for (const name of ["LeaseFactory", "LeaseEscrow"]) {
+  for (const name of ["LeaseFactory", "LeaseEscrow", "LeaseLens"]) {
     it(`${name} stays under the 22 KB budget and the init-code limit`, async () => {
       const artifact = await hre.artifacts.readArtifact(name);
       const deployed = bytes(artifact.deployedBytecode);

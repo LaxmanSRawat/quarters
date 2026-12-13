@@ -1,5 +1,6 @@
-// Sepolia deploy (sprint 2 T8, sprint 3 T1): MockUSDC, the LeaseEscrow
-// implementation and LeaseFactory, then Etherscan verification. Leases the
+// Sepolia deploy (sprint 2 T8, sprint 3 T1, sprint 4 T1): MockUSDC, the
+// LeaseEscrow implementation, LeaseFactory and LeaseLens (read-only views for
+// the UI), then Etherscan verification. Leases the
 // factory creates are EIP-1167 clones of the implementation; Etherscan treats
 // them as proxies of the verified implementation, so they aren't verified one
 // by one.
@@ -48,15 +49,17 @@ if (chainId !== SEPOLIA_CHAIN_ID) {
 const [deployer] = await ethers.getSigners();
 const balance = await ethers.provider.getBalance(deployer.address);
 
-// Estimate the cost of the three deployments at the current fee, with 2x headroom.
+// Estimate the cost of the four deployments at the current fee, with 2x headroom.
 const usdcFactory = await ethers.getContractFactory("MockUSDC");
 const escrowFactory = await ethers.getContractFactory("LeaseEscrow");
 const leaseFactoryFactory = await ethers.getContractFactory("LeaseFactory");
+const lensFactory = await ethers.getContractFactory("LeaseLens");
 const placeholder = deployer.address; // any nonzero address; only gas matters here
 const gas =
   (await ethers.provider.estimateGas(await usdcFactory.getDeployTransaction())) +
   (await ethers.provider.estimateGas(await escrowFactory.getDeployTransaction())) +
-  (await ethers.provider.estimateGas(await leaseFactoryFactory.getDeployTransaction(placeholder, placeholder)));
+  (await ethers.provider.estimateGas(await leaseFactoryFactory.getDeployTransaction(placeholder, placeholder))) +
+  (await ethers.provider.estimateGas(await lensFactory.getDeployTransaction()));
 const fee = await ethers.provider.getFeeData();
 const perGas = fee.maxFeePerGas ?? fee.gasPrice ?? parseUnits("50", "gwei");
 const needed = gas * perGas * 2n;
@@ -86,9 +89,15 @@ console.log(`LeaseFactory  tx ${factory.deploymentTransaction()!.hash}`);
 const factoryReceipt = await factory.deploymentTransaction()!.wait(CONFIRMATIONS);
 const factoryAddress = await factory.getAddress();
 
+const lens = await lensFactory.deploy();
+console.log(`LeaseLens     tx ${lens.deploymentTransaction()!.hash}`);
+await lens.deploymentTransaction()!.wait(CONFIRMATIONS);
+const lensAddress = await lens.getAddress();
+
 console.log(`MockUSDC      ${usdcAddress}`);
 console.log(`LeaseEscrow   ${implementationAddress}  (implementation)`);
 console.log(`LeaseFactory  ${factoryAddress}  (owner ${deployer.address})`);
+console.log(`LeaseLens     ${lensAddress}`);
 
 // ---- Check the deployment before recording it ----
 
@@ -99,6 +108,7 @@ const checks: [string, unknown, unknown][] = [
   ["factory owner is the deployer", await factory.owner(), deployer.address],
   ["factory has no leases yet", await factory.leaseCount(), 0n],
   ["MockUSDC has 6 decimals", await usdc.decimals(), 6n],
+  ["LeaseLens has code", (await ethers.provider.getCode(lensAddress)).length > 2, true],
 ];
 const failed = checks.filter(([, actual, expected]) => actual !== expected);
 if (failed.length > 0) {
@@ -112,7 +122,12 @@ const record = {
   chainId: Number(chainId),
   deployedAt: new Date().toISOString(),
   deployBlock: factoryReceipt!.blockNumber,
-  contracts: { MockUSDC: usdcAddress, LeaseEscrow: implementationAddress, LeaseFactory: factoryAddress },
+  contracts: {
+    MockUSDC: usdcAddress,
+    LeaseEscrow: implementationAddress,
+    LeaseFactory: factoryAddress,
+    LeaseLens: lensAddress,
+  },
   admin: deployer.address,
 };
 await mkdir("deployments", { recursive: true });
@@ -126,6 +141,7 @@ const verified = await verifyAll(hre, [
   { name: "MockUSDC", address: usdcAddress, constructorArgs: [] },
   { name: "LeaseEscrow (implementation)", address: implementationAddress, constructorArgs: [] },
   { name: "LeaseFactory", address: factoryAddress, constructorArgs: [usdcAddress, implementationAddress] },
+  { name: "LeaseLens", address: lensAddress, constructorArgs: [] },
 ]);
 if (!verified) console.error("Deployed, but verification failed. Retry with: npm run verify:sepolia");
 

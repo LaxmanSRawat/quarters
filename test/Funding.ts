@@ -16,6 +16,7 @@ const ACTIVE = 1n;
 
 describe("Funding (US-06, US-07, US-08)", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
+  let lens: any; // LeaseLens: termsFor and getTenants (sprint 4 T1)
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any, newcomer: any;
   let usdc: any, factory: any;
@@ -23,6 +24,7 @@ describe("Funding (US-06, US-07, US-08)", () => {
   before(async () => {
     connection = await network.create();
     ethers = connection.ethers;
+    lens = await ethers.deployContract("LeaseLens");
     [, landlord, t1, t2, t3, arbitrator, stranger, newcomer] = await ethers.getSigners();
     usdc = await ethers.deployContract("MockUSDC");
     factory = await deployFactory(ethers, await usdc.getAddress());
@@ -94,7 +96,7 @@ describe("Funding (US-06, US-07, US-08)", () => {
     assert.equal(await lease.fundedAmount(), usd("600"));
     assert.equal(await lease.hasPaid(t1.address), true);
     assert.equal(await lease.hasPaid(t2.address), false);
-    assert.equal((await lease.termsFor(t1.address)).myPaid, true);
+    assert.equal((await lens.termsFor(lease, t1.address)).myPaid, true);
 
     const [ev] = eventsNamed(lease, receipt, "Funded");
     assert.equal(ev.args.tenant, t1.address);
@@ -184,7 +186,7 @@ describe("Funding (US-06, US-07, US-08)", () => {
   it("US-07: getTenants shows which slots have paid", async () => {
     const lease = await createLease();
     await pay(lease, t2);
-    const [tenants, shares, paid] = await lease.getTenants();
+    const [tenants, shares, paid] = await lens.getTenants(lease);
     assert.deepEqual([...tenants], [t1.address, t2.address, t3.address]);
     assert.deepEqual([...shares], [usd("600"), usd("450"), usd("450")]);
     assert.deepEqual([...paid], [false, true, false]);
@@ -205,7 +207,7 @@ describe("Funding (US-06, US-07, US-08)", () => {
     const [ev] = eventsNamed(lease, r3, "LeaseActivated");
     assert.equal(ev.args.depositTotal, usd("1500"));
     assert.equal(eventsNamed(lease, r3, "Funded").length, 1); // the last payment is still recorded
-    assert.equal((await lease.termsFor(t1.address)).state, ACTIVE);
+    assert.equal((await lens.termsFor(lease, t1.address)).state, ACTIVE);
 
     assert.equal(await lease.fundedAmount(), usd("1500"));
     assert.equal(await lease.totalSupply(), 150_000n);
@@ -281,7 +283,7 @@ describe("Funding (US-06, US-07, US-08)", () => {
     assert.equal(await usdc.balanceOf(t2.address), before + usd("450"));
     assert.equal(await lease.balanceOf(t2.address), 0n);
     assert.equal(await lease.fundedAmount(), usd("600"));
-    const [tenants, , paid] = await lease.getTenants();
+    const [tenants, , paid] = await lens.getTenants(lease);
     assert.equal(tenants[1], ZeroAddress);
     assert.equal(paid[1], false);
     await assertInvariant(lease);

@@ -11,7 +11,7 @@ import { readFile } from "node:fs/promises";
 import { verifyAll, type VerifyTarget } from "./lib/verify.js";
 
 const record = JSON.parse(await readFile("deployments/sepolia.json", "utf8"));
-const { MockUSDC, LeaseEscrow, LeaseFactory } = record.contracts;
+const { MockUSDC, LeaseEscrow, LeaseFactory, LeaseLens } = record.contracts;
 if (!LeaseEscrow) {
   throw new Error(
     "deployments/sepolia.json is from before the clones refactor (no LeaseEscrow implementation). " +
@@ -23,6 +23,8 @@ const targets: VerifyTarget[] = [
   { name: "LeaseEscrow (implementation)", address: LeaseEscrow, constructorArgs: [] },
   { name: "LeaseFactory", address: LeaseFactory, constructorArgs: [MockUSDC, LeaseEscrow] },
 ];
+// Sets deployed before sprint 4 T1 have no LeaseLens.
+if (LeaseLens) targets.push({ name: "LeaseLens", address: LeaseLens, constructorArgs: [] });
 
 const connection = await hre.network.create();
 const ok = await verifyAll(hre, targets);

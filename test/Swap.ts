@@ -20,6 +20,7 @@ const CLAIM_WINDOW = 3n * DAY;
 
 describe("Roommate swap (US-12 to US-16, US-18)", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
+  let lens: any; // LeaseLens: termsFor and getTenants (sprint 4 T1)
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any, newcomer: any, newcomer2: any;
   let usdc: any, factory: any;
@@ -27,6 +28,7 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
   before(async () => {
     connection = await network.create();
     ethers = connection.ethers;
+    lens = await ethers.deployContract("LeaseLens");
     [, landlord, t1, t2, t3, arbitrator, stranger, newcomer, newcomer2] = await ethers.getSigners();
     usdc = await ethers.deployContract("MockUSDC");
     factory = await deployFactory(ethers, await usdc.getAddress());
@@ -492,7 +494,7 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
     assert.equal(await lease.balanceOf(t1.address), 0n);
     assert.equal(await lease.balanceOf(newcomer.address), 60_000n);
     assert.equal(await lease.totalSupply(), 150_000n);
-    const [tenants, shares, paid] = await lease.getTenants();
+    const [tenants, shares, paid] = await lens.getTenants(lease);
     assert.deepEqual([...tenants], [newcomer.address, t2.address, t3.address]);
     assert.deepEqual([...shares], [usd("600"), usd("450"), usd("450")]);
     assert.deepEqual([...paid], [true, true, true]);
@@ -500,7 +502,7 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
     assert.equal(await lease.isTenant(newcomer.address), true);
     assert.equal(await lease.hasPaid(newcomer.address), true);
     assert.equal(await lease.shareOf(newcomer.address), usd("600"));
-    assert.equal((await lease.termsFor(t1.address)).isTenant, false);
+    assert.equal((await lens.termsFor(lease, t1.address)).isTenant, false);
   });
 
   it("US-15: the deposit stays in the lease and the invariant holds", async () => {
@@ -626,7 +628,7 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
   it("T6: with no swap, termsFor shows status None for tenants and outsiders", async () => {
     const lease = await activeLease();
     for (const who of [t1, newcomer, stranger]) {
-      const t = await lease.termsFor(who.address);
+      const t = await lens.termsFor(lease, who.address);
       assert.equal(t.mySwap.status, NONE);
       assert.equal(t.mySwapSlot, 0n);
       assert.equal(t.isIncoming, false);
@@ -637,14 +639,14 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
     const lease = await activeLease();
     await request(lease, t2, newcomer, usd("475")); // slot 1
 
-    const leaver = await lease.termsFor(t2.address);
+    const leaver = await lens.termsFor(lease, t2.address);
     assert.equal(leaver.mySwap.status, REQUESTED);
     assert.equal(leaver.mySwap.incoming, newcomer.address);
     assert.equal(leaver.mySwap.price, usd("475"));
     assert.equal(leaver.mySwapSlot, 1n);
     assert.equal(leaver.isIncoming, false);
 
-    const incoming = await lease.termsFor(newcomer.address);
+    const incoming = await lens.termsFor(lease, newcomer.address);
     assert.equal(incoming.isTenant, false);
     assert.equal(incoming.myShare, 0n);
     assert.equal(incoming.mySwap.status, REQUESTED);
@@ -654,7 +656,7 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
 
     // Other tenants and outsiders aren't part of it.
     for (const who of [t1, t3, stranger, landlord]) {
-      assert.equal((await lease.termsFor(who.address)).mySwap.status, NONE);
+      assert.equal((await lens.termsFor(lease, who.address)).mySwap.status, NONE);
     }
   });
 
@@ -666,7 +668,7 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
     await (await lease.connect(landlord).fileSwapClaim(1, usd("45"), "Broken blind", evidence, "")).wait();
 
     for (const who of [t2, newcomer]) {
-      const t = await lease.termsFor(who.address);
+      const t = await lens.termsFor(lease, who.address);
       assert.equal(t.mySwap.status, APPROVED);
       assert.equal(t.mySwap.claimsCloseAt, approvedAt + CLAIM_WINDOW);
       assert.equal(t.mySwap.claimsTotal, usd("45"));
@@ -678,19 +680,19 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
     await request(cancelled, t2, newcomer, usd("450"));
     await (await cancelled.connect(t2).cancelSwap(1)).wait();
     for (const who of [t2, newcomer]) {
-      const t = await cancelled.termsFor(who.address);
+      const t = await lens.termsFor(cancelled, who.address);
       assert.equal(t.mySwap.status, NONE);
       assert.equal(t.isIncoming, false);
     }
 
     const completed = await readySwap();
     await complete(completed);
-    const newTenant = await completed.termsFor(newcomer.address);
+    const newTenant = await lens.termsFor(completed, newcomer.address);
     assert.equal(newTenant.isTenant, true);
     assert.equal(newTenant.myShare, usd("600"));
     assert.equal(newTenant.mySwap.status, NONE);
     assert.equal(newTenant.isIncoming, false);
-    assert.equal((await completed.termsFor(t1.address)).mySwap.status, NONE);
+    assert.equal((await lens.termsFor(completed, t1.address)).mySwap.status, NONE);
   });
 
   // ───────── Reentrancy ─────────

@@ -14,6 +14,7 @@ const CANCELLED = 4n;
 
 describe("Cancel and walk-away (US-25, US-26)", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
+  let lens: any; // LeaseLens: termsFor and getTenants (sprint 4 T1)
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, t3: any, arbitrator: any, stranger: any, newcomer: any;
   let factory: any;
@@ -21,6 +22,7 @@ describe("Cancel and walk-away (US-25, US-26)", () => {
   before(async () => {
     connection = await network.create();
     ethers = connection.ethers;
+    lens = await ethers.deployContract("LeaseLens");
     [, landlord, t1, t2, t3, arbitrator, stranger, newcomer] = await ethers.getSigners();
     const usdc = await ethers.deployContract("MockUSDC");
     factory = await deployFactory(ethers, await usdc.getAddress());
@@ -64,7 +66,7 @@ describe("Cancel and walk-away (US-25, US-26)", () => {
     const ev = await eventIn(lease, lease.connect(landlord).cancelLease(), "LeaseCancelled");
     assert.equal(ev.fundedAtCancel, 0n);
     assert.equal(await lease.state(), CANCELLED);
-    assert.equal((await lease.termsFor(t1.address)).state, CANCELLED);
+    assert.equal((await lens.termsFor(lease, t1.address)).state, CANCELLED);
   });
 
   it("US-25: only the landlord can cancel", async () => {
@@ -94,13 +96,25 @@ describe("Cancel and walk-away (US-25, US-26)", () => {
     assert.equal(ev.index, 1n);
     assert.equal(ev.refunded, 0n);
 
-    const [tenants, shares] = await lease.getTenants();
+    const [tenants, shares] = await lens.getTenants(lease);
     assert.deepEqual([...tenants], [t1.address, ZeroAddress, t3.address]);
     assert.deepEqual([...shares], [usd("600"), usd("450"), usd("450")]);
 
     assert.equal(await lease.isTenant(t2.address), false);
     assert.equal(await lease.shareOf(t2.address), 0n);
     assert.equal(await lease.state(), FUNDING); // the lease carries on
+  });
+
+  it("US-26: the lens doesn't match an open slot to the zero address or the tenant who left", async () => {
+    const lease = await createLease();
+    await (await lease.connect(t2).walkAway()).wait();
+
+    for (const who of [ZeroAddress, t2.address]) {
+      const t = await lens.termsFor(lease, who);
+      assert.equal(t.isTenant, false);
+      assert.equal(t.myShare, 0n);
+    }
+    assert.deepEqual([...(await lease.slotAt(1))], [ZeroAddress, usd("450"), false]);
   });
 
   it("US-26: a stranger can't walk away, and a tenant can't walk away twice", async () => {
@@ -120,10 +134,10 @@ describe("Cancel and walk-away (US-25, US-26)", () => {
     assert.equal(ev.index, 1n);
     assert.equal(ev.newTenant, newcomer.address);
 
-    const t = await lease.termsFor(newcomer.address);
+    const t = await lens.termsFor(lease, newcomer.address);
     assert.equal(t.isTenant, true);
     assert.equal(t.myShare, usd("450"));
-    const [tenants] = await lease.getTenants();
+    const [tenants] = await lens.getTenants(lease);
     assert.deepEqual([...tenants], [t1.address, newcomer.address, t3.address]);
   });
 

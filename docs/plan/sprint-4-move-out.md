@@ -4,7 +4,7 @@ Goal: when the tenants move out, the lease enters `Vacated` and a 14-day clock s
 
 Source of the stories: the "Prior Art & Design Research" doc, section *User stories → 4. Move-out*.
 
-Status: planned 2026-12-13. All four decisions answered 2026-12-13 with the recommended options (see the log at the end).
+Status: in progress. All four decisions answered 2026-12-13 with the recommended options (see the log at the end). T1 done.
 
 ## Stories in scope
 
@@ -128,7 +128,7 @@ The 14-day window and the 3-day swap window are constants (sprint 1, decision 5)
 
 ## Tasks, in order
 
-- [ ] **T1 Size work (decision 1).** Move the views into `LeaseLens`. `LeaseEscrow` keeps the getters the lens needs. The tests for `termsFor` and `getTenants` call the lens. The deploy scripts deploy and record the lens. The size test also covers `LeaseLens`.
+- [x] **T1 Size work (decision 1).** Move the views into `LeaseLens`. `LeaseEscrow` keeps the getters the lens needs. The tests for `termsFor` and `getTenants` call the lens. The deploy scripts deploy and record the lens. The size test also covers `LeaseLens`. Done 2026-12-13: `termsFor(lease, account)` and `getTenants(lease)` moved to `LeaseLens`, which is stateless and has no owner. The lease gained only `tenantCount()` and `slotAt(i)` (tenant, share, paid). With at most 5 slots, the lens finds an account's slot and swap by scanning, so the lease needs no lookup getters. The small single-value reads (`isTenant`, `shareOf`, `hasPaid`, `swapOf`) stay on the lease. The lens returns nothing for the zero address, so an open slot never matches it. 2 tests added (143 total). Removing that guard fails one of them. The deploy scripts deploy, check, record and verify the lens, and `sample-lease-sepolia.ts` needs a record that includes one. Sizes after: `LeaseEscrow` 14,198 bytes (13.9 KB), down 2.0 KB from 16,193; `LeaseLens` 4.6 KB; `LeaseFactory` 2.3 KB. That leaves 8.1 KB (8,330 bytes) of the 22 KB budget for move-out and disputes.
 - [ ] **T2 Vacate (US-19).** `vacate()`, `vacatedAt`, `deductionsCloseAt`, cancelling open swaps, `LeaseVacated`.
 - [ ] **T3 Deductions (US-20).** `fileDeduction`, `closeDeductions`, line storage, the rounding-down split, burning tokens at filing, `deductionsOwed`.
 - [ ] **T4 Redeem and collect (US-21, US-22).** `redeem`, `collectDeductions`, `Settled` at the last payout, and a reentrancy test through `HookCoin` and `ReentrantTenant`.

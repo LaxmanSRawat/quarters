@@ -14,7 +14,7 @@ npm run compile
 npm test
 ```
 
-Deploy locally (MockUSDC, the LeaseEscrow implementation, LeaseFactory and a sample 3-roommate lease, already funded and Active):
+Deploy locally (MockUSDC, the LeaseEscrow implementation, LeaseFactory, LeaseLens and a sample 3-roommate lease, already funded and Active):
 
 ```sh
 npm run node           # terminal 1: local chain at http://127.0.0.1:8545
@@ -33,6 +33,8 @@ Deployed and verified on Etherscan on 2026-12-13 (addresses in `deployments/sepo
 | Sample lease (id 0) | [0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8](https://sepolia.etherscan.io/address/0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8) |
 
 The sample lease is a $1,500 deposit split $750 / $750 between two tenants, with the deployer as landlord, in `Funding` until each tenant approves their share on MockUSDC and calls `fund()` (deadline 2026-12-27).
+
+This set predates `LeaseLens` (sprint 4): its leases still have `termsFor` and `getTenants` built in. The next redeploy (sprint 4 T7) adds the lens.
 
 The sprint 2 set (MockUSDC `0xa87fF367777f2Ec79ffbFd53faa0f5026048E981`, LeaseFactory `0x951b0aD27393d2EA0ab419e1f9B85B3510B14993`) is retired.
 
@@ -57,7 +59,7 @@ The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1`
 
 | Path | Contents |
 | --- | --- |
-| `contracts/` | `LeaseFactory`, `LeaseEscrow` (each lease is a clone of one implementation), shared types, `MockUSDC` test stablecoin |
+| `contracts/` | `LeaseFactory`, `LeaseEscrow` (each lease is a clone of one implementation), `LeaseLens` (read-only views such as `termsFor`), shared types, `MockUSDC` test stablecoin |
 | `test/` | Hardhat `node:test` tests |
 | `test-helpers/` | Deploy helpers shared by the tests |
 | `scripts/` | Deploy scripts |

@@ -13,6 +13,7 @@ const report = (text: string) => sha256(toUtf8Bytes(text)); // stand-in for hash
 
 describe("LeaseEscrow move-in report (US-05)", () => {
   let connection: Awaited<ReturnType<typeof network.create>>;
+  let lens: any; // LeaseLens: termsFor and getTenants (sprint 4 T1)
   let ethers: typeof connection.ethers;
   let landlord: any, t1: any, t2: any, arbitrator: any, stranger: any;
   let factory: any;
@@ -20,6 +21,7 @@ describe("LeaseEscrow move-in report (US-05)", () => {
   before(async () => {
     connection = await network.create();
     ethers = connection.ethers;
+    lens = await ethers.deployContract("LeaseLens");
     [, landlord, t1, t2, arbitrator, stranger] = await ethers.getSigners();
     const usdc = await ethers.deployContract("MockUSDC");
     factory = await deployFactory(ethers, await usdc.getAddress());
@@ -87,7 +89,7 @@ describe("LeaseEscrow move-in report (US-05)", () => {
     assert.equal(events.length, 1);
     assert.equal(events[0].args.hash, hash);
 
-    const t = await lease.termsFor(t1.address);
+    const t = await lens.termsFor(lease, t1.address);
     assert.equal(t.moveInReportHash, hash);
     assert.equal(t.moveInReportURI, "ipfs://v1");
   });

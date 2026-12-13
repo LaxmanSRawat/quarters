@@ -1,6 +1,7 @@
-// Local deploy: MockUSDC, the LeaseEscrow implementation, LeaseFactory and one
-// sample lease (a clone of the implementation), fully funded by its three
-// tenants so it starts Active (sprint 1 T6, sprint 2 T9, sprint 3 T1).
+// Local deploy: MockUSDC, the LeaseEscrow implementation, LeaseFactory,
+// LeaseLens (read-only views) and one sample lease (a clone of the
+// implementation), fully funded by its three tenants so it starts Active
+// (sprint 1 T6, sprint 2 T9, sprint 3 T1, sprint 4 T1).
 //
 //   npm run node            # terminal 1: local chain on http://127.0.0.1:8545
 //   npm run deploy:local    # terminal 2: deploy and write deployments/local.json
@@ -34,9 +35,12 @@ await implementation.waitForDeployment();
 const implementationAddress = await implementation.getAddress();
 const factory = await ethers.deployContract("LeaseFactory", [await usdc.getAddress(), implementationAddress]);
 await factory.waitForDeployment();
+const lens = await ethers.deployContract("LeaseLens");
+await lens.waitForDeployment();
 console.log(`MockUSDC      ${await usdc.getAddress()}`);
 console.log(`LeaseEscrow   ${implementationAddress}  (implementation)`);
 console.log(`LeaseFactory  ${await factory.getAddress()}  (owner ${admin.address})`);
+console.log(`LeaseLens     ${await lens.getAddress()}`);
 
 // Test funds for the tenants to pay their shares from.
 for (const tenant of [t1, t2, t3]) {
@@ -70,7 +74,7 @@ for (const [i, tenant] of [t1, t2, t3].entries()) {
 console.log("Sample lease  funded by all 3 tenants");
 
 // Check the deployment before writing anything.
-const terms = await lease.termsFor(t1.address);
+const terms = await lens.termsFor(leaseAddress, t1.address);
 const checks: [string, unknown, unknown][] = [
   ["factory registers the lease", await factory.isLease(leaseAddress), true],
   ["factory clones the implementation", await factory.implementation(), implementationAddress],
@@ -99,6 +103,7 @@ const record = {
     MockUSDC: await usdc.getAddress(),
     LeaseEscrow: implementationAddress,
     LeaseFactory: await factory.getAddress(),
+    LeaseLens: await lens.getAddress(),
   },
   sampleLease: { leaseId: Number(leaseId), address: leaseAddress },
   accounts: {
