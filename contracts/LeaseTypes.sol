@@ -49,6 +49,13 @@ struct LeaseTerms {
     Swap mySwap; // status None if the account is in no open swap
     uint256 mySwapSlot; // the slot being swapped; 0 when mySwap.status is None
     bool isIncoming; // true if the account is the incoming tenant, false if departing
+    // Move-out (sprint 4).
+    uint64 vacatedAt; // 0 until the lease is vacated (US-19)
+    uint64 deductionsCloseAt; // deductions accepted before this, redeem and collect from it (US-20 to US-22)
+    uint256 deductionCount; // itemized lines filed so far
+    uint256 deductionsOwed; // charged to tenants, not yet collected by the landlord
+    uint256 myDeducted; // total charged to the account's slot; 0 if not a tenant
+    uint256 myRedeemable; // share tokens × CENT: what redeem() pays the account once the window closes
 }
 
 /// @notice Where a roommate swap stands (sprint 3). A completed or cancelled swap is deleted,

@@ -2,11 +2,12 @@
 pragma solidity ^0.8.28;
 
 import {LeaseEscrow} from "./LeaseEscrow.sol";
-import {LeaseTerms, SwapStatus, Swap} from "./LeaseTypes.sol";
+import {LeaseTerms, SwapStatus, Swap, Deduction} from "./LeaseTypes.sol";
 
 /// @title LeaseLens
 /// @notice Read-only views over any LeaseEscrow, for the UI and block explorers: the
-///         lease terms from one account's side (US-04) and the full tenant list.
+///         lease terms from one account's side (US-04), the full tenant list and the
+///         itemized move-out deductions (US-20).
 /// @dev Holds no state and has no owner; deployed once and used for every lease. It reads
 ///      only the lease's public getters, so it trusts whatever lease it is pointed at:
 ///      check `LeaseFactory.isLease(lease)` before showing a lease as genuine.
@@ -14,8 +15,9 @@ import {LeaseTerms, SwapStatus, Swap} from "./LeaseTypes.sol";
 ///      lease under the contract-size limit (EIP-170) as move-out and disputes land.
 contract LeaseLens {
     /// @notice The lease terms as `account` sees them: rent, their share, arbitrator,
-    ///         timer lengths, the move-in report, and any roommate swap they are part of,
-    ///         as the departing tenant or the incoming one.
+    ///         timer lengths, the move-in report, any roommate swap they are part of (as
+    ///         the departing tenant or the incoming one), and at move-out the deduction
+    ///         window, what has been charged to them and what they will get back.
     /// @dev Takes an address rather than reading msg.sender, so the UI, a block explorer
     ///      or a test can look up any account's view. A lease has at most 5 slots, so
     ///      finding the account's slot and swap by scanning is cheap.
@@ -34,6 +36,10 @@ contract LeaseLens {
         t.deductionWindow = lease.DEDUCTION_WINDOW();
         t.moveInReportHash = lease.moveInReportHash();
         t.moveInReportURI = lease.moveInReportURI();
+        t.vacatedAt = lease.vacatedAt();
+        t.deductionsCloseAt = lease.deductionsCloseAt();
+        t.deductionCount = lease.deductionCount();
+        t.deductionsOwed = lease.deductionsOwed();
 
         // An open slot holds the zero address, so the zero account never matches one.
         if (account == address(0)) return t;
@@ -44,6 +50,8 @@ contract LeaseLens {
                 t.isTenant = true;
                 t.myShare = share;
                 t.myPaid = paid;
+                t.myDeducted = lease.deducted(i);
+                t.myRedeemable = lease.balanceOf(account) * lease.CENT();
                 Swap memory s = lease.swapOf(i);
                 if (s.status != SwapStatus.None) {
                     t.mySwap = s;
@@ -62,6 +70,18 @@ contract LeaseLens {
                 t.isIncoming = true;
                 return t;
             }
+        }
+    }
+
+    /// @notice Every itemized move-out deduction, by line ID (US-20). Each line's text and
+    ///         evidence are in its DeductionFiled event, and each slot's part in
+    ///         DeductionCharged.
+    function getDeductions(LeaseEscrow lease) external view returns (Deduction[] memory lines) {
+        uint256 count = lease.deductionCount();
+        lines = new Deduction[](count);
+        for (uint256 i; i < count; ++i) {
+            (uint128 amount, uint120 applied, uint8 slots) = lease.deductions(i);
+            lines[i] = Deduction({amount: amount, applied: applied, slots: slots});
         }
     }
 

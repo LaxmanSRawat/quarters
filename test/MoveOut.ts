@@ -11,6 +11,7 @@ import { parseUnits, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 //     spread across several by share, or closes the window early (US-20).
 // T4: after the window each tenant redeems their share minus their deductions (100% if
 //     none were filed), and the landlord collects the deductions (US-21, US-22).
+// T5: LeaseLens shows the move-out from each account's side, and the itemized lines.
 
 const usd = (amount: string) => parseUnits(amount, 6);
 const DAY = 86_400n;
@@ -515,6 +516,51 @@ describe("Move-out (US-19 to US-22)", () => {
     await assert.rejects(lease.connect(t1).redeem(), /WrongState/);
     await assert.rejects(deduct(lease, usd("1"), SLOT0), /WrongState/);
     await assert.rejects(lease.connect(landlord).vacate(), /WrongState/);
+  });
+
+  // ───────── T5: reads ─────────
+
+  it("T5: before move-out, termsFor shows no window and the full share as redeemable", async () => {
+    const lease = await activeLease();
+    const t = await lens.termsFor(lease, t2.address);
+    assert.equal(t.vacatedAt, 0n);
+    assert.equal(t.deductionsCloseAt, 0n);
+    assert.equal(t.deductionCount, 0n);
+    assert.equal(t.deductionsOwed, 0n);
+    assert.equal(t.myDeducted, 0n);
+    assert.equal(t.myRedeemable, usd("450"));
+    assert.deepEqual([...(await lens.getDeductions(lease))], []);
+  });
+
+  it("T5: termsFor follows a tenant's deductions and redeem; getDeductions lists the lines", async () => {
+    const lease = await vacatedLease();
+    await deduct(lease, usd("120.50"), SLOT1);
+    await deduct(lease, usd("105"), SLOT0 | SLOT1); // 60 / 45
+
+    const t = await lens.termsFor(lease, t2.address);
+    assert.equal(t.state, VACATED);
+    assert.equal(t.vacatedAt, await lease.vacatedAt());
+    assert.equal(t.deductionsCloseAt, (await lease.vacatedAt()) + DEDUCTION_WINDOW);
+    assert.equal(t.deductionCount, 2n);
+    assert.equal(t.deductionsOwed, usd("225.50"));
+    assert.equal(t.myDeducted, usd("165.50"));
+    assert.equal(t.myRedeemable, usd("284.50"));
+    assert.equal((await lens.termsFor(lease, t1.address)).myDeducted, usd("60"));
+    assert.equal((await lens.termsFor(lease, t3.address)).myDeducted, 0n);
+    const outsider = await lens.termsFor(lease, stranger.address);
+    assert.deepEqual([outsider.myDeducted, outsider.myRedeemable, outsider.deductionCount], [0n, 0n, 2n]);
+
+    const lines = (await lens.getDeductions(lease)).map((d: any) => [d.amount, d.applied, d.slots]);
+    assert.deepEqual(lines, [
+      [usd("120.50"), usd("120.50"), BigInt(SLOT1)],
+      [usd("105"), usd("105"), BigInt(SLOT0 | SLOT1)],
+    ]);
+
+    await closeWindow(lease);
+    await redeem(lease, t2);
+    const after = await lens.termsFor(lease, t2.address);
+    assert.equal(after.myRedeemable, 0n);
+    assert.equal(after.myDeducted, usd("165.50")); // the statement stays
   });
 
   // ───────── Reentrancy ─────────
