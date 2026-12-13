@@ -44,6 +44,10 @@ struct LeaseTerms {
     uint64 deductionWindow; // seconds
     bytes32 moveInReportHash;
     string moveInReportURI;
+    // Roommate swap (sprint 3): the open swap the account is part of, if any.
+    Swap mySwap; // status None if the account is in no open swap
+    uint256 mySwapSlot; // the slot being swapped; 0 when mySwap.status is None
+    bool isIncoming; // true if the account is the incoming tenant, false if departing
 }
 
 /// @notice Where a roommate swap stands (sprint 3). A completed or cancelled swap is deleted,

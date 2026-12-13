@@ -77,9 +77,9 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     /// @dev Slot => its open roommate swap, if any (sprint 3). Deleted when the swap
     ///      completes or is cancelled.
     mapping(uint256 => Swap) internal _swaps;
-    /// @dev Wallets named as the incoming tenant of an open swap. One open swap per wallet,
-    ///      so nobody can be lined up for two slots at once.
-    mapping(address => bool) internal _isIncoming;
+    /// @dev Wallet named as the incoming tenant of an open swap => that slot + 1 (0 = none).
+    ///      One open swap per wallet, so nobody can be lined up for two slots at once.
+    mapping(address => uint256) internal _incomingSlotPlusOne;
 
     // ───────────────────────────── Events ─────────────────────────────
 
@@ -405,7 +405,7 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         if (_swaps[slot].status != SwapStatus.None) revert SwapExists(slot);
         if (
             incoming == address(0) || incoming == landlord || incoming == arbitrator
-                || _slotPlusOne[incoming] != 0 || _isIncoming[incoming]
+                || _slotPlusOne[incoming] != 0 || _incomingSlotPlusOne[incoming] != 0
         ) revert InvalidTenant(incoming);
         uint256 share = _shares[slot];
         if (price < share) revert PriceTooLow(price, share);
@@ -418,7 +418,7 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
             price: price,
             claimsTotal: 0
         });
-        _isIncoming[incoming] = true;
+        _incomingSlotPlusOne[incoming] = slot + 1;
         emit SwapRequested(slot, msg.sender, incoming, price);
     }
 
@@ -537,7 +537,8 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     // ───────────────────────────── Reads (US-04) ─────────────────────────────
 
     /// @notice The lease terms as `account` sees them: rent, their share, arbitrator,
-    ///         timer lengths and the move-in report.
+    ///         timer lengths, the move-in report, and any roommate swap they are part of,
+    ///         as the departing tenant or the incoming one.
     /// @dev Takes an address rather than reading msg.sender, so the UI, a block explorer
     ///      or a test can look up any account's view.
     function termsFor(address account) external view returns (LeaseTerms memory t) {
@@ -559,6 +560,17 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         t.deductionWindow = DEDUCTION_WINDOW;
         t.moveInReportHash = moveInReportHash;
         t.moveInReportURI = moveInReportURI;
+
+        // A wallet is never both a tenant and an incoming tenant (requestSwap refuses it).
+        uint256 incomingSlot = _incomingSlotPlusOne[account];
+        if (slot != 0 && _swaps[slot - 1].status != SwapStatus.None) {
+            t.mySwapSlot = slot - 1;
+            t.mySwap = _swaps[slot - 1];
+        } else if (incomingSlot != 0) {
+            t.mySwapSlot = incomingSlot - 1;
+            t.mySwap = _swaps[incomingSlot - 1];
+            t.isIncoming = true;
+        }
     }
 
     /// @notice Every slot's tenant, share and whether it's paid, in creation order. An open
@@ -625,7 +637,7 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
 
     /// @dev Deletes a slot's swap and frees its incoming wallet for another swap.
     function _clearSwap(uint256 slot) private {
-        delete _isIncoming[_swaps[slot].incoming];
+        delete _incomingSlotPlusOne[_swaps[slot].incoming];
         delete _swaps[slot];
     }
 

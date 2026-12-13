@@ -8,6 +8,7 @@ import { getCreateAddress, parseUnits, ZeroAddress, ZeroHash, sha256, toUtf8Byte
 // T3: the landlord approves or rejects it (US-13); approval opens the claim window.
 // T4: the landlord files damage claims during the window, or closes it early (US-14).
 // T5: the incoming tenant pays and takes over the slot in one transaction (US-15, US-16).
+// T6: termsFor shows each account the swap it is part of, so the dashboard can show it.
 
 const usd = (amount: string) => parseUnits(amount, 6);
 const DAY = 86_400n;
@@ -618,6 +619,78 @@ describe("Roommate swap (US-12 to US-16, US-18)", () => {
     await complete(lease);
     await assert.rejects(lease.connect(newcomer).transfer(t1.address, 1n), /TransfersDisabled/);
     await assert.rejects(lease.connect(t1).transfer(newcomer.address, 0n), /TransfersDisabled/);
+  });
+
+  // ───────── T6: termsFor shows the account's swap ─────────
+
+  it("T6: with no swap, termsFor shows status None for tenants and outsiders", async () => {
+    const lease = await activeLease();
+    for (const who of [t1, newcomer, stranger]) {
+      const t = await lease.termsFor(who.address);
+      assert.equal(t.mySwap.status, NONE);
+      assert.equal(t.mySwapSlot, 0n);
+      assert.equal(t.isIncoming, false);
+    }
+  });
+
+  it("T6: the departing and the incoming tenant both see the swap, from their side", async () => {
+    const lease = await activeLease();
+    await request(lease, t2, newcomer, usd("475")); // slot 1
+
+    const leaver = await lease.termsFor(t2.address);
+    assert.equal(leaver.mySwap.status, REQUESTED);
+    assert.equal(leaver.mySwap.incoming, newcomer.address);
+    assert.equal(leaver.mySwap.price, usd("475"));
+    assert.equal(leaver.mySwapSlot, 1n);
+    assert.equal(leaver.isIncoming, false);
+
+    const incoming = await lease.termsFor(newcomer.address);
+    assert.equal(incoming.isTenant, false);
+    assert.equal(incoming.myShare, 0n);
+    assert.equal(incoming.mySwap.status, REQUESTED);
+    assert.equal(incoming.mySwap.price, usd("475"));
+    assert.equal(incoming.mySwapSlot, 1n);
+    assert.equal(incoming.isIncoming, true);
+
+    // Other tenants and outsiders aren't part of it.
+    for (const who of [t1, t3, stranger, landlord]) {
+      assert.equal((await lease.termsFor(who.address)).mySwap.status, NONE);
+    }
+  });
+
+  it("T6: termsFor follows the swap through approval and claims", async () => {
+    const lease = await activeLease();
+    await request(lease, t2, newcomer, usd("450"));
+    const receipt = await approve(lease, 1);
+    const approvedAt = BigInt((await ethers.provider.getBlock(receipt.blockNumber))!.timestamp);
+    await (await lease.connect(landlord).fileSwapClaim(1, usd("45"), "Broken blind", evidence, "")).wait();
+
+    for (const who of [t2, newcomer]) {
+      const t = await lease.termsFor(who.address);
+      assert.equal(t.mySwap.status, APPROVED);
+      assert.equal(t.mySwap.claimsCloseAt, approvedAt + CLAIM_WINDOW);
+      assert.equal(t.mySwap.claimsTotal, usd("45"));
+    }
+  });
+
+  it("T6: after a cancel or a completion, nobody sees the swap any more", async () => {
+    const cancelled = await activeLease();
+    await request(cancelled, t2, newcomer, usd("450"));
+    await (await cancelled.connect(t2).cancelSwap(1)).wait();
+    for (const who of [t2, newcomer]) {
+      const t = await cancelled.termsFor(who.address);
+      assert.equal(t.mySwap.status, NONE);
+      assert.equal(t.isIncoming, false);
+    }
+
+    const completed = await readySwap();
+    await complete(completed);
+    const newTenant = await completed.termsFor(newcomer.address);
+    assert.equal(newTenant.isTenant, true);
+    assert.equal(newTenant.myShare, usd("600"));
+    assert.equal(newTenant.mySwap.status, NONE);
+    assert.equal(newTenant.isIncoming, false);
+    assert.equal((await completed.termsFor(t1.address)).mySwap.status, NONE);
   });
 
   // ───────── Reentrancy ─────────
