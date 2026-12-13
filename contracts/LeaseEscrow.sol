@@ -8,7 +8,7 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
-import {LeaseState, LeaseParams, LeaseTerms} from "./LeaseTypes.sol";
+import {LeaseState, LeaseParams, LeaseTerms, SwapStatus, Swap} from "./LeaseTypes.sol";
 
 /// @title LeaseEscrow
 /// @notice Holds one apartment's security deposit and enforces its terms. The contract is
@@ -74,6 +74,12 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     mapping(uint256 => bool) internal _paid;
     /// @dev tenant => slot index + 1 (0 = not a tenant).
     mapping(address => uint256) internal _slotPlusOne;
+    /// @dev Slot => its open roommate swap, if any (sprint 3). Deleted when the swap
+    ///      completes or is cancelled.
+    mapping(uint256 => Swap) internal _swaps;
+    /// @dev Wallets named as the incoming tenant of an open swap. One open swap per wallet,
+    ///      so nobody can be lined up for two slots at once.
+    mapping(address => bool) internal _isIncoming;
 
     // ───────────────────────────── Events ─────────────────────────────
 
@@ -94,6 +100,10 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     event Refunded(address indexed tenant, uint256 index, uint256 amount);
     /// @notice The funding deadline passed before the lease was full; it is now Cancelled (US-09).
     event FundingExpired(uint256 fundedAtExpiry);
+    /// @notice A tenant asked to hand their slot to `incoming` for `price` (US-12).
+    event SwapRequested(uint256 indexed slot, address indexed departing, address indexed incoming, uint256 price);
+    /// @notice The departing tenant called off the swap before it completed (US-18).
+    event SwapCancelled(uint256 indexed slot);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -121,6 +131,11 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error AlreadyPaid();
     error NothingToRefund();
     error TransfersDisabled();
+
+    // Roommate swap (sprint 3)
+    error SwapExists(uint256 slot);
+    error PriceTooLow(uint256 price, uint256 share);
+    error WrongSwapStatus(SwapStatus current);
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -338,6 +353,65 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         _tenants[index] = newTenant;
         _slotPlusOne[newTenant] = index + 1;
         emit SlotFilled(index, newTenant);
+    }
+
+    // ───────────────────────────── Roommate swap (US-12 to US-16, US-18) ─────────────────────────────
+
+    /// @notice Start handing your slot to a replacement (US-12). The landlord must approve
+    ///         `incoming` (US-13). After the claim window, `incoming` pays you `price` minus
+    ///         any damage claims and takes your place, share tokens included (US-15).
+    /// @dev Moves no money and no tokens; it only records the request.
+    /// @param incoming The replacement's wallet. Not zero, the landlord, the arbitrator, a
+    ///        current tenant, or a wallet already named in another open swap.
+    /// @param price What `incoming` will pay you, in stablecoin base units: whole cents and
+    ///        at least your share, so damage claims (capped at the share) always fit inside
+    ///        it and can't be dodged with a low on-chain price.
+    /// @return slot Your slot, which identifies the swap from now on.
+    function requestSwap(address incoming, uint256 price)
+        external
+        inState(LeaseState.Active)
+        returns (uint256 slot)
+    {
+        uint256 slotPlusOne = _slotPlusOne[msg.sender];
+        if (slotPlusOne == 0) revert NotTenant();
+        slot = slotPlusOne - 1;
+        if (_swaps[slot].status != SwapStatus.None) revert SwapExists(slot);
+        if (
+            incoming == address(0) || incoming == landlord || incoming == arbitrator
+                || _slotPlusOne[incoming] != 0 || _isIncoming[incoming]
+        ) revert InvalidTenant(incoming);
+        uint256 share = _shares[slot];
+        if (price < share) revert PriceTooLow(price, share);
+        _requireCents(price);
+
+        _swaps[slot] = Swap({
+            incoming: incoming,
+            status: SwapStatus.Requested,
+            claimsCloseAt: 0,
+            price: price,
+            claimsTotal: 0
+        });
+        _isIncoming[incoming] = true;
+        emit SwapRequested(slot, msg.sender, incoming, price);
+    }
+
+    /// @notice Call off your swap any time before the replacement pays (US-18): while it
+    ///         waits for the landlord or after approval. Claims filed against it are dropped
+    ///         with it; they were never charged, because claims are paid only at completion.
+    /// @param slot Your slot, as returned by requestSwap.
+    function cancelSwap(uint256 slot) external inState(LeaseState.Active) {
+        if (slot >= _tenants.length || _tenants[slot] != msg.sender) revert NotTenant();
+        Swap storage s = _swaps[slot];
+        if (s.status == SwapStatus.None) revert WrongSwapStatus(s.status);
+
+        delete _isIncoming[s.incoming];
+        delete _swaps[slot];
+        emit SwapCancelled(slot);
+    }
+
+    /// @notice The open swap on `slot`; status None if there isn't one.
+    function swapOf(uint256 slot) external view returns (Swap memory) {
+        return _swaps[slot];
     }
 
     // ───────────────────────────── Reads (US-04) ─────────────────────────────

@@ -45,3 +45,21 @@ struct LeaseTerms {
     bytes32 moveInReportHash;
     string moveInReportURI;
 }
+
+/// @notice Where a roommate swap stands (sprint 3). A completed or cancelled swap is deleted,
+///         so its slot reads None again and can start a new one.
+enum SwapStatus {
+    None,
+    Requested, // waiting for the landlord (US-13)
+    Approved // claim window open or closed; waiting for the incoming tenant to pay (US-14, US-15)
+}
+
+/// @notice One slot's open swap: the departing tenant hands the slot to `incoming` (US-12).
+/// @dev Amounts are stablecoin base units, whole cents.
+struct Swap {
+    address incoming;
+    SwapStatus status;
+    uint64 claimsCloseAt; // 0 until approved; then approval time + SWAP_CLAIM_WINDOW, or earlier if closed
+    uint256 price; // what the incoming tenant pays; at least the slot's share
+    uint256 claimsTotal; // damage claimed against the departing share; at most the share
+}
