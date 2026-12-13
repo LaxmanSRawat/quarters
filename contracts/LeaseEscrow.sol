@@ -81,6 +81,14 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     ///      One open swap per wallet, so nobody can be lined up for two slots at once.
     mapping(address => uint256) internal _incomingSlotPlusOne;
 
+    // ───────────────────────────── Move-out (sprint 4) ─────────────────────────────
+
+    /// @notice When the lease was marked vacated; 0 until then (US-19).
+    uint64 public vacatedAt;
+    /// @notice End of the deduction window: vacatedAt + DEDUCTION_WINDOW, or earlier if the
+    ///         landlord closes it. Deductions are accepted only before it (US-20).
+    uint64 public deductionsCloseAt;
+
     // ───────────────────────────── Events ─────────────────────────────
 
     /// @notice The move-in condition report was attached or replaced (US-05).
@@ -126,6 +134,8 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         uint256 paidToDeparting,
         uint256 paidToLandlord
     );
+    /// @notice The tenants have moved out and the 14-day deduction clock is running (US-19).
+    event LeaseVacated(address indexed by, uint64 vacatedAt, uint64 deductionsCloseAt);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -163,6 +173,9 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error EmptyDescription();
     error NotIncoming();
     error ClaimWindowOpen(uint64 claimsCloseAt);
+
+    // Move-out (sprint 4)
+    error LeaseNotOver(uint64 leaseEnd);
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -532,6 +545,38 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     /// @notice The open swap on `slot`; status None if there isn't one.
     function swapOf(uint256 slot) external view returns (Swap memory) {
         return _swaps[slot];
+    }
+
+    // ───────────────────────────── Move-out (US-19 to US-22) ─────────────────────────────
+
+    /// @notice Mark the lease vacated: the tenants have moved out, and the landlord has
+    ///         DEDUCTION_WINDOW (14 days) to file itemized deductions (US-19). The landlord
+    ///         can do this any time, e.g. for an agreed early move-out; starting the clock
+    ///         early only shortens the landlord's own window. If the landlord doesn't, any
+    ///         tenant can once the lease has ended.
+    /// @dev Cancels every open roommate swap, so no incoming wallet stays reserved.
+    function vacate() external inState(LeaseState.Active) {
+        if (msg.sender != landlord) {
+            if (_slotPlusOne[msg.sender] == 0) revert NotTenant();
+            // LAW: NY GOL § 7-108: the 14-day clock runs from move-out; tenants can start
+            // it themselves once the lease is over.
+            if (block.timestamp < leaseEnd) revert LeaseNotOver(leaseEnd);
+        }
+
+        uint64 now_ = uint64(block.timestamp);
+        uint64 closeAt = now_ + DEDUCTION_WINDOW;
+        state = LeaseState.Vacated;
+        vacatedAt = now_;
+        deductionsCloseAt = closeAt;
+
+        uint256 count = _tenants.length;
+        for (uint256 i; i < count; ++i) {
+            if (_swaps[i].status != SwapStatus.None) {
+                _clearSwap(i);
+                emit SwapCancelled(i);
+            }
+        }
+        emit LeaseVacated(msg.sender, now_, closeAt);
     }
 
     // ───────────────────────────── Reads (US-04) ─────────────────────────────

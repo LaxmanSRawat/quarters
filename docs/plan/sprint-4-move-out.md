@@ -4,7 +4,7 @@ Goal: when the tenants move out, the lease enters `Vacated` and a 14-day clock s
 
 Source of the stories: the "Prior Art & Design Research" doc, section *User stories → 4. Move-out*.
 
-Status: in progress. All four decisions answered 2026-12-13 with the recommended options (see the log at the end). T1 done.
+Status: in progress. All four decisions answered 2026-12-13 with the recommended options (see the log at the end). T1–T2 done.
 
 ## Stories in scope
 
@@ -91,7 +91,7 @@ It reduces to the sprint 2 form while `deductionsOwed` is 0, so every existing t
 | Function | Rule | Error |
 | --- | --- | --- |
 | `vacate` | lease is `Active` | `WrongState` |
-| `vacate` | caller is the landlord, or a current tenant at or after `leaseEnd` | `NotLandlord`, `LeaseNotOver(leaseEnd)` |
+| `vacate` | caller is the landlord, or a current tenant at or after `leaseEnd` | `NotTenant`, `LeaseNotOver(leaseEnd)` |
 | `vacate` | cancels every open swap (emits `SwapCancelled`) and frees the incoming wallets | |
 | `fileDeduction` | landlord only; `Vacated`; before `deductionsCloseAt` | `NotLandlord`, `WrongState`, `DeductionWindowClosed` |
 | `fileDeduction` | nonzero whole cents; description not empty; evidence hash nonzero (URI may be empty) | `ZeroAmount`, `NotWholeCents`, `EmptyDescription`, `ZeroHash` |
@@ -129,7 +129,7 @@ The 14-day window and the 3-day swap window are constants (sprint 1, decision 5)
 ## Tasks, in order
 
 - [x] **T1 Size work (decision 1).** Move the views into `LeaseLens`. `LeaseEscrow` keeps the getters the lens needs. The tests for `termsFor` and `getTenants` call the lens. The deploy scripts deploy and record the lens. The size test also covers `LeaseLens`. Done 2026-12-13: `termsFor(lease, account)` and `getTenants(lease)` moved to `LeaseLens`, which is stateless and has no owner. The lease gained only `tenantCount()` and `slotAt(i)` (tenant, share, paid). With at most 5 slots, the lens finds an account's slot and swap by scanning, so the lease needs no lookup getters. The small single-value reads (`isTenant`, `shareOf`, `hasPaid`, `swapOf`) stay on the lease. The lens returns nothing for the zero address, so an open slot never matches it. 2 tests added (143 total). Removing that guard fails one of them. The deploy scripts deploy, check, record and verify the lens, and `sample-lease-sepolia.ts` needs a record that includes one. Sizes after: `LeaseEscrow` 14,198 bytes (13.9 KB), down 2.0 KB from 16,193; `LeaseLens` 4.6 KB; `LeaseFactory` 2.3 KB. That leaves 8.1 KB (8,330 bytes) of the 22 KB budget for move-out and disputes.
-- [ ] **T2 Vacate (US-19).** `vacate()`, `vacatedAt`, `deductionsCloseAt`, cancelling open swaps, `LeaseVacated`.
+- [x] **T2 Vacate (US-19).** `vacate()`, `vacatedAt`, `deductionsCloseAt`, cancelling open swaps, `LeaseVacated`. Done 2026-12-13: someone who is neither the landlord nor a tenant gets `NotTenant`, and a tenant before `leaseEnd` gets `LeaseNotOver(leaseEnd)`. The two timestamps share one storage slot. Each open swap is deleted through `_clearSwap` with a `SwapCancelled` event, so its claims are dropped and the leaver keeps the slot. Every swap, funding and refund function already required its own state, so after vacating they all revert `WrongState` with no extra code. 6 tests in the new `test/MoveOut.ts` (149 total). An off-by-one at `leaseEnd`, or not cancelling swaps, each fails a test. Size: `LeaseEscrow` 14,821 bytes (+623).
 - [ ] **T3 Deductions (US-20).** `fileDeduction`, `closeDeductions`, line storage, the rounding-down split, burning tokens at filing, `deductionsOwed`.
 - [ ] **T4 Redeem and collect (US-21, US-22).** `redeem`, `collectDeductions`, `Settled` at the last payout, and a reentrancy test through `HookCoin` and `ReentrantTenant`.
 - [ ] **T5 Reads.** The move-out fields in `termsFor`, `deductionCount` and `deductionAt`, and a size check.
