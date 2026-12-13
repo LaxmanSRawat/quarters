@@ -342,6 +342,134 @@ describe("Disputes (US-17, US-23, US-24)", () => {
     });
   });
 
+  // ───────── T4, US-17: dispute swap-time claims ─────────
+
+  describe("US-17: dispute swap claims", () => {
+    // t1 hands slot 0 to the newcomer for $650; the landlord claims $100 + $50.
+    async function claimedSwap() {
+      const lease = await activeLease();
+      await (await lease.connect(t1).requestSwap(newcomer.address, usd("650"))).wait();
+      await (await lease.connect(landlord).approveSwap(0)).wait();
+      await (await lease.connect(landlord).fileSwapClaim(0, usd("100"), "Scratched floor", evidence, "")).wait();
+      await (await lease.connect(landlord).fileSwapClaim(0, usd("50"), "Broken blind", evidence, "")).wait();
+      return lease;
+    }
+
+    async function complete(lease: any) {
+      await (await usdc.faucet(newcomer.address, usd("650"))).wait();
+      await (await usdc.connect(newcomer).approve(await lease.getAddress(), usd("650"))).wait();
+      return (await lease.connect(newcomer).completeSwap(0)).wait();
+    }
+
+    it("the leaver disputes part of the claims; at completion that part is locked and the rest pays out", async () => {
+      const lease = await claimedSwap();
+      const receipt = await (
+        await lease.connect(t1).disputeSwapClaims(0, usd("100"), "The scratch is in the move-in report", tenantEvidence, "ipfs://m")
+      ).wait();
+      const [ev] = eventsNamed(lease, receipt, "SwapClaimsDisputed");
+      assert.deepEqual(
+        [ev.slot, ev.amount, ev.reason, ev.evidenceHash, ev.evidenceURI],
+        [0n, usd("100"), "The scratch is in the move-in report", tenantEvidence, "ipfs://m"],
+      );
+      assert.equal((await lease.swapOf(0)).disputed, usd("100"));
+
+      await (await lease.connect(landlord).closeClaims(0)).wait();
+      const [leaver, owner, held] = [await coins(t1), await coins(landlord), await usdc.balanceOf(await lease.getAddress())];
+      const done = await complete(lease);
+      assert.equal((await coins(t1)) - leaver, usd("500")); // 650 − 150 in claims
+      assert.equal((await coins(landlord)) - owner, usd("50")); // the undisputed claim
+      assert.equal((await usdc.balanceOf(await lease.getAddress())) - held, usd("100"));
+
+      const [completed] = eventsNamed(lease, done, "SwapCompleted");
+      assert.deepEqual([completed.paidToDeparting, completed.paidToLandlord], [usd("500"), usd("50")]);
+      const [locked] = eventsNamed(lease, done, "SwapDisputeLocked");
+      assert.deepEqual([locked.id, locked.slot, locked.departing, locked.amount], [0n, 0n, t1.address, usd("100")]);
+      const d = await lease.disputes(0);
+      assert.deepEqual(
+        [d.tenant, d.slot, d.kind, d.status, d.amount, d.line],
+        [t1.address, 0n, SWAP_CLAIMS, OPEN, usd("100"), 0n],
+      );
+      assert.equal(await lease.fundedAmount(), usd("1600"));
+      assert.equal(await lease.disputesLocked(), usd("100"));
+      await assertInvariant(lease);
+    });
+
+    it("the ruling pays the leaver, who is no longer a tenant", async () => {
+      const lease = await claimedSwap();
+      await (await lease.connect(t1).disputeSwapClaims(0, usd("100"), "Was there before", ZeroHash, "")).wait();
+      await (await lease.connect(landlord).closeClaims(0)).wait();
+      await complete(lease);
+      assert.equal(await lease.isTenant(t1.address), false);
+
+      const [leaver, owner] = [await coins(t1), await coins(landlord)];
+      await (await lease.connect(arbitrator).resolveDispute(0, usd("40"), usd("60"))).wait();
+      assert.equal((await coins(t1)) - leaver, usd("40"));
+      assert.equal((await coins(landlord)) - owner, usd("60"));
+      assert.equal(await lease.fundedAmount(), usd("1500"));
+      await assertInvariant(lease);
+    });
+
+    it("too much, zero, non-cent, no reason, the wrong caller or the wrong swap status revert", async () => {
+      const lease = await claimedSwap();
+      const disputeAs = (who: any, amount: bigint, reason = "No", slot = 0) =>
+        lease.connect(who).disputeSwapClaims(slot, amount, reason, ZeroHash, "");
+      await assert.rejects(disputeAs(t1, usd("150.01")), /DisputeExceedsClaims/);
+      await assert.rejects(disputeAs(t1, 0n), /ZeroAmount/);
+      await assert.rejects(disputeAs(t1, usd("10.005")), /NotWholeCents/);
+      await assert.rejects(disputeAs(t1, usd("10"), ""), /EmptyDescription/);
+      for (const who of [newcomer, t2, landlord, arbitrator]) {
+        await assert.rejects(disputeAs(who, usd("10")), /NotTenant/);
+      }
+      await assert.rejects(disputeAs(t2, usd("10"), "No", 1), /WrongSwapStatus/); // t2 has no swap
+      await assert.rejects(disputeAs(t1, usd("10"), "No", 7), /NotTenant/); // no such slot
+
+      await (await disputeAs(t1, usd("150"))).wait(); // all of it is fine
+      await (await lease.connect(t3).requestSwap(stranger.address, usd("450"))).wait();
+      await assert.rejects(disputeAs(t3, usd("10"), "No", 2), /WrongSwapStatus/); // not approved yet
+      await (await lease.connect(landlord).approveSwap(2)).wait();
+      await assert.rejects(disputeAs(t3, usd("10"), "No", 2), /DisputeExceedsClaims/); // no claims
+    });
+
+    it("a second call replaces the amount; cancelling the swap drops the dispute", async () => {
+      const lease = await claimedSwap();
+      await (await lease.connect(t1).disputeSwapClaims(0, usd("100"), "No", ZeroHash, "")).wait();
+      await (await lease.connect(t1).disputeSwapClaims(0, usd("30"), "Only the blind", ZeroHash, "")).wait();
+      assert.equal((await lease.swapOf(0)).disputed, usd("30"));
+
+      await (await lease.connect(t1).cancelSwap(0)).wait();
+      assert.equal((await lease.swapOf(0)).disputed, 0n);
+      assert.equal(await lease.disputeCount(), 0n);
+      await assertInvariant(lease);
+    });
+
+    it("without a dispute the swap pays out exactly as before and opens none", async () => {
+      const lease = await claimedSwap();
+      await (await lease.connect(landlord).closeClaims(0)).wait();
+      const owner = await coins(landlord);
+      await complete(lease);
+      assert.equal((await coins(landlord)) - owner, usd("150"));
+      assert.equal(await lease.disputeCount(), 0n);
+      assert.equal(await lease.fundedAmount(), usd("1500"));
+    });
+
+    it("a swap dispute left open through move-out keeps the lease from settling", async () => {
+      const lease = await claimedSwap();
+      await (await lease.connect(t1).disputeSwapClaims(0, usd("100"), "No", ZeroHash, "")).wait();
+      await (await lease.connect(landlord).closeClaims(0)).wait();
+      await complete(lease);
+
+      await (await lease.connect(landlord).vacate()).wait();
+      await (await lease.connect(landlord).closeDeductions()).wait();
+      await redeemAll(lease, [newcomer, t2, t3]);
+      assert.equal(await lease.state(), VACATED);
+      assert.equal(await usdc.balanceOf(await lease.getAddress()), usd("100"));
+
+      await (await lease.connect(arbitrator).resolveDispute(0, usd("100"), 0n)).wait();
+      assert.equal(await lease.state(), SETTLED);
+      assert.equal(await usdc.balanceOf(await lease.getAddress()), 0n);
+    });
+  });
+
   // ───────── Reentrancy on dispute payouts ─────────
 
   describe("a tenant contract can't re-enter while a dispute pays it", () => {

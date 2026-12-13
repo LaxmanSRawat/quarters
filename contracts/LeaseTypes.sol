@@ -74,6 +74,7 @@ struct Swap {
     uint64 claimsCloseAt; // 0 until approved; then approval time + SWAP_CLAIM_WINDOW, or earlier if closed
     uint256 price; // what the incoming tenant pays; at least the slot's share
     uint256 claimsTotal; // damage claimed against the departing share; at most the share
+    uint256 disputed; // part of claimsTotal the departing tenant disputes (US-17); locked at completion
 }
 
 /// @notice One itemized move-out deduction (US-20). Line IDs count from 0 in filing order;

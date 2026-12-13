@@ -207,6 +207,14 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         bytes32 evidenceHash,
         string evidenceURI
     );
+    /// @notice The departing tenant disputes `amount` of the swap's damage claims (US-17).
+    ///         It is locked when the swap completes; a later call replaces it.
+    event SwapClaimsDisputed(
+        uint256 indexed slot, uint256 amount, string reason, bytes32 evidenceHash, string evidenceURI
+    );
+    /// @notice A disputed swap completed: the newcomer paid `amount` into the lease, where it
+    ///         waits for the arbitrator as dispute `id` (US-17).
+    event SwapDisputeLocked(uint256 indexed id, uint256 indexed slot, address indexed departing, uint256 amount);
     /// @notice The arbitrator split dispute `id`, and both parts were paid (US-24).
     event DisputeResolved(uint256 indexed id, address indexed tenant, uint256 toTenant, uint256 toLandlord);
 
@@ -261,6 +269,7 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     error DisputeWindowOpen(uint64 disputesCloseAt);
     error NothingToDispute();
     error AlreadyDisputed();
+    error DisputeExceedsClaims(uint256 amount, uint256 claimsTotal);
     error NotArbitrator();
     error DisputeNotOpen(uint256 id);
     error SplitMismatch(uint256 toTenant, uint256 toLandlord, uint256 amount);
@@ -518,7 +527,8 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
             status: SwapStatus.Requested,
             claimsCloseAt: 0,
             price: price,
-            claimsTotal: 0
+            claimsTotal: 0,
+            disputed: 0
         });
         _incomingSlotPlusOne[incoming] = slot + 1;
         emit SwapRequested(slot, msg.sender, incoming, price);
@@ -588,13 +598,44 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         emit SwapClaimsClosed(slot, closedAt);
     }
 
+    /// @notice Dispute some or all of the damage claims against your departing share
+    ///         (US-17), any time before the incoming tenant pays. When the swap completes,
+    ///         `amount` is paid into the lease and locked for the arbitrator instead of going
+    ///         to the landlord; the rest of the claims go to the landlord as usual. Calling
+    ///         again replaces the amount. Cancelling the swap drops the dispute with it.
+    /// @param slot Your slot, as returned by requestSwap.
+    /// @param amount Nonzero whole cents, at most the claims filed so far.
+    /// @param reason Which claim or claims, and why they are wrong; must not be empty.
+    /// @param evidenceHash SHA-256 of your evidence file; may be zero.
+    /// @param evidenceURI Where your evidence file can be fetched; may be empty.
+    function disputeSwapClaims(
+        uint256 slot,
+        uint256 amount,
+        string calldata reason,
+        bytes32 evidenceHash,
+        string calldata evidenceURI
+    ) external inState(LeaseState.Active) {
+        if (slot >= _tenants.length || _tenants[slot] != msg.sender) revert NotTenant();
+        Swap storage s = _swaps[slot];
+        if (s.status != SwapStatus.Approved) revert WrongSwapStatus(s.status);
+        _requireCents(amount);
+        if (amount > s.claimsTotal) revert DisputeExceedsClaims(amount, s.claimsTotal);
+        if (bytes(reason).length == 0) revert EmptyDescription();
+
+        s.disputed = amount;
+        emit SwapClaimsDisputed(slot, amount, reason, evidenceHash, evidenceURI);
+    }
+
     /// @notice Pay the departing tenant and take over their slot (US-15). Approve this
     ///         contract on the stablecoin for the swap's `price` first. The departing tenant
-    ///         gets `price - claimsTotal`, the landlord gets `claimsTotal`, and the share
-    ///         tokens move to you in the same transaction. You start with a clean share:
-    ///         earlier claims stay with the departing tenant (US-16).
+    ///         gets `price - claimsTotal`, the landlord gets `claimsTotal` minus any amount
+    ///         the departing tenant disputes, which goes into the lease and waits for the
+    ///         arbitrator (US-17). The share tokens move to you in the same transaction. You
+    ///         start with a clean share: earlier claims and their dispute stay with the
+    ///         departing tenant (US-16).
     /// @dev The deposit itself never moves: the payment goes from the incoming tenant
-    ///      straight to the two recipients, so the funding invariant is untouched. Tokens
+    ///      straight to the recipients. Only a disputed amount enters the lease, and it is
+    ///      added to fundedAmount and disputesLocked, so the invariant holds. Tokens
     ///      move through the internal _transfer; public transfers stay disabled (US-11).
     ///      Checks → effects → interactions, and nonReentrant: the slot is handed over
     ///      before any coin moves, so a callback from the coin finds the old tenant gone.
@@ -604,8 +645,9 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         if (msg.sender != s.incoming) revert NotIncoming();
         if (block.timestamp < s.claimsCloseAt) revert ClaimWindowOpen(s.claimsCloseAt);
 
-        uint256 toLandlord = s.claimsTotal;
-        uint256 toDeparting = s.price - toLandlord;
+        uint256 locked = s.disputed;
+        uint256 toLandlord = s.claimsTotal - locked;
+        uint256 toDeparting = s.price - s.claimsTotal;
         address departing = _tenants[slot];
         _clearSwap(slot);
 
@@ -615,10 +657,15 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         _slotPlusOne[msg.sender] = slot + 1;
         _transfer(departing, msg.sender, _shares[slot] / CENT);
         emit SwapCompleted(slot, departing, msg.sender, toDeparting, toLandlord);
+        if (locked != 0) {
+            fundedAmount += locked;
+            emit SwapDisputeLocked(_openDispute(departing, slot, DisputeKind.SwapClaims, 0, locked), slot, departing, locked);
+        }
 
         IERC20 coin = IERC20(address(stablecoin));
         if (toDeparting != 0) coin.safeTransferFrom(msg.sender, departing, toDeparting);
         if (toLandlord != 0) coin.safeTransferFrom(msg.sender, landlord, toLandlord);
+        if (locked != 0) coin.safeTransferFrom(msg.sender, address(this), locked);
     }
 
     /// @notice Turn down the incoming tenant (US-13). The request is deleted; the tenant
