@@ -29,20 +29,19 @@ npm run demo:move-out
 
 ## Sepolia
 
-Deployed and verified on Etherscan on 2026-12-13 (addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract.
+Deployed and verified on Etherscan on 2026-12-13 (sprint 4; addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract. `LeaseLens` holds the read-only views (`termsFor(lease, account)`, `getTenants(lease)`, `getDeductions(lease)`) for any lease.
 
 | Contract | Address |
 | --- | --- |
-| MockUSDC | [0x12D89f12BB2F34715Abe78f31DFf5BEe8D2aA9a0](https://sepolia.etherscan.io/address/0x12D89f12BB2F34715Abe78f31DFf5BEe8D2aA9a0#code) |
-| LeaseEscrow (implementation) | [0x657951155768C5d8f9761BEF1750D248B0Ae801a](https://sepolia.etherscan.io/address/0x657951155768C5d8f9761BEF1750D248B0Ae801a#code) |
-| LeaseFactory | [0xeA9E585184e10224D2EfDCF1d11435F598f70D18](https://sepolia.etherscan.io/address/0xeA9E585184e10224D2EfDCF1d11435F598f70D18#code) |
-| Sample lease (id 0) | [0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8](https://sepolia.etherscan.io/address/0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8) |
+| MockUSDC | [0x6e2Aa37e861228bd3e4C84845b1258A55CdB128F](https://sepolia.etherscan.io/address/0x6e2Aa37e861228bd3e4C84845b1258A55CdB128F#code) |
+| LeaseEscrow (implementation) | [0x818a39d1f01025914920eD5E2EC89A7cC791f19D](https://sepolia.etherscan.io/address/0x818a39d1f01025914920eD5E2EC89A7cC791f19D#code) |
+| LeaseFactory | [0xBeAd2Bef1b0309E969D6B902C23D40FB30f0d6b7](https://sepolia.etherscan.io/address/0xBeAd2Bef1b0309E969D6B902C23D40FB30f0d6b7#code) |
+| LeaseLens | [0xa56A13Cb428E30Ec29Cb5AFb5791194bEA51341a](https://sepolia.etherscan.io/address/0xa56A13Cb428E30Ec29Cb5AFb5791194bEA51341a#code) |
+| Sample lease (id 0) | [0xE05384f7deD405FBbd16ca046F6537c1bf7254D0](https://sepolia.etherscan.io/address/0xE05384f7deD405FBbd16ca046F6537c1bf7254D0) |
 
-The sample lease is a $1,500 deposit split $750 / $750 between two tenants, with the deployer as landlord, in `Funding` until each tenant approves their share on MockUSDC and calls `fund()` (deadline 2026-12-27).
+The sample lease is a $1,500 deposit split $750 / $750 between two tenants, with the deployer as landlord. It stays in `Funding` until each tenant approves their share on the new MockUSDC and calls `fund()` (deadline 2026-12-27). Its lease end is 2027-12-13, so before then only the landlord can start move-out (`vacate()`).
 
-This set predates `LeaseLens` (sprint 4): its leases still have `termsFor` and `getTenants` built in. The next redeploy (sprint 4 T7) adds the lens.
-
-The sprint 2 set (MockUSDC `0xa87fF367777f2Ec79ffbFd53faa0f5026048E981`, LeaseFactory `0x951b0aD27393d2EA0ab419e1f9B85B3510B14993`) is retired.
+Earlier sets are retired. Sprint 3: MockUSDC `0x12D89f12BB2F34715Abe78f31DFf5BEe8D2aA9a0`, LeaseFactory `0xeA9E585184e10224D2EfDCF1d11435F598f70D18`, whose sample lease `0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8` was never funded. Sprint 2: MockUSDC `0xa87fF367777f2Ec79ffbFd53faa0f5026048E981`, LeaseFactory `0x951b0aD27393d2EA0ab419e1f9B85B3510B14993`.
 
 Sepolia runs the Glamsterdam gas rules, which price contract creation and new storage several times higher than the local chain does. Gas figures measured locally understate Sepolia's.
 

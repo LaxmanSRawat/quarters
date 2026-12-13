@@ -1,17 +1,18 @@
 {
   "chainId": 11155111,
-  "deployedAt": "2026-12-13T15:15:13.375Z",
-  "deployBlock": 12329835,
+  "deployedAt": "2026-12-13T17:56:37.291Z",
+  "deployBlock": 12330593,
   "contracts": {
-    "MockUSDC": "0x12D89f12BB2F34715Abe78f31DFf5BEe8D2aA9a0",
-    "LeaseEscrow": "0x657951155768C5d8f9761BEF1750D248B0Ae801a",
-    "LeaseFactory": "0xeA9E585184e10224D2EfDCF1d11435F598f70D18"
+    "MockUSDC": "0x6e2Aa37e861228bd3e4C84845b1258A55CdB128F",
+    "LeaseEscrow": "0x818a39d1f01025914920eD5E2EC89A7cC791f19D",
+    "LeaseFactory": "0xBeAd2Bef1b0309E969D6B902C23D40FB30f0d6b7",
+    "LeaseLens": "0xa56A13Cb428E30Ec29Cb5AFb5791194bEA51341a"
   },
   "admin": "0x6334034E4366D85Aa5A39fdE21C63B177c04133C",
   "sampleLease": {
     "leaseId": 0,
-    "address": "0x889F8EA6474ce7Fe1Bb993E6F60C1876470A74B8",
-    "createdAt": "2026-12-13T17:13:12.769Z",
+    "address": "0xE05384f7deD405FBbd16ca046F6537c1bf7254D0",
+    "createdAt": "2026-12-13T17:59:38.248Z",
     "tenants": [
       "0x5fa0270F4A7cEd15401e9B9B653503375E9b89C0",
       "0xd1dE78E7360D7fc17FF82b7f9030eaF5D3fBd0F3"
