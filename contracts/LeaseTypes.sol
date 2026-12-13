@@ -56,6 +56,13 @@ struct LeaseTerms {
     uint256 deductionsOwed; // charged to tenants, not yet collected by the landlord
     uint256 myDeducted; // total charged to the account's slot; 0 if not a tenant
     uint256 myRedeemable; // share tokens × CENT: what redeem() pays the account once the window closes
+    // Disputes (sprint 5).
+    uint64 disputeWindow; // seconds after deductionsCloseAt in which tenants can dispute deductions
+    uint64 arbitrationWindow; // seconds the arbitrator has to decide a dispute
+    uint64 disputesCloseAt; // deductionsCloseAt + disputeWindow; 0 until vacated. The landlord collects from then
+    uint256 disputeCount; // disputes opened so far, open or closed
+    uint256 disputesLocked; // held in open disputes
+    uint256 myDisputed; // held in the account's own open disputes
 }
 
 /// @notice Where a roommate swap stands (sprint 3). A completed or cancelled swap is deleted,

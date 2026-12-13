@@ -520,6 +520,63 @@ describe("Disputes (US-17, US-23, US-24)", () => {
     });
   });
 
+  // ───────── T6: reads ─────────
+
+  describe("Reads", () => {
+    it("termsFor shows the dispute windows, the totals and the account's own locked amount", async () => {
+      const lease = await activeLease();
+      let t = await lens.termsFor(lease, t2.address);
+      assert.deepEqual(
+        [t.disputeWindow, t.arbitrationWindow, t.disputesCloseAt, t.disputeCount, t.disputesLocked, t.myDisputed],
+        [DISPUTE_WINDOW, ARBITRATION_WINDOW, 0n, 0n, 0n, 0n],
+      );
+
+      await (await lease.connect(landlord).vacate()).wait();
+      await deduct(lease, usd("120.50"), SLOT1);
+      await dispute(lease, t2, 0);
+      t = await lens.termsFor(lease, t2.address);
+      assert.equal(t.disputesCloseAt, (await lease.deductionsCloseAt()) + DISPUTE_WINDOW);
+      assert.deepEqual([t.disputeCount, t.disputesLocked, t.myDisputed], [1n, usd("120.50"), usd("120.50")]);
+      assert.equal((await lens.termsFor(lease, t1.address)).myDisputed, 0n);
+      assert.equal((await lens.termsFor(lease, ethers.ZeroAddress)).myDisputed, 0n);
+
+      await (await lease.connect(arbitrator).resolveDispute(0, usd("20.50"), usd("100"))).wait();
+      t = await lens.termsFor(lease, t2.address);
+      assert.deepEqual([t.disputeCount, t.disputesLocked, t.myDisputed], [1n, 0n, 0n]);
+    });
+
+    it("getDisputes lists every dispute, and a leaver still sees their swap dispute", async () => {
+      const lease = await activeLease();
+      await (await lease.connect(t1).requestSwap(newcomer.address, usd("600"))).wait();
+      await (await lease.connect(landlord).approveSwap(0)).wait();
+      await (await lease.connect(landlord).fileSwapClaim(0, usd("80"), "Door", evidence, "")).wait();
+      await (await lease.connect(t1).disputeSwapClaims(0, usd("80"), "No", ZeroHash, "")).wait();
+      assert.equal((await lens.termsFor(lease, t1.address)).mySwap.disputed, usd("80"));
+      await (await lease.connect(landlord).closeClaims(0)).wait();
+      await (await usdc.faucet(newcomer.address, usd("600"))).wait();
+      await (await usdc.connect(newcomer).approve(await lease.getAddress(), usd("600"))).wait();
+      await (await lease.connect(newcomer).completeSwap(0)).wait();
+
+      await (await lease.connect(landlord).vacate()).wait();
+      await deduct(lease, usd("45"), SLOT2);
+      await dispute(lease, t3, 0);
+
+      const list = await lens.getDisputes(lease);
+      assert.equal(list.length, 2);
+      assert.deepEqual(
+        [list[0].tenant, list[0].kind, list[0].slot, list[0].amount, list[0].status],
+        [t1.address, SWAP_CLAIMS, 0n, usd("80"), OPEN],
+      );
+      assert.deepEqual(
+        [list[1].tenant, list[1].kind, list[1].slot, list[1].line, list[1].amount],
+        [t3.address, DEDUCTION, 2n, 0n, usd("45")],
+      );
+      const leaver = await lens.termsFor(lease, t1.address);
+      assert.deepEqual([leaver.isTenant, leaver.myDisputed], [false, usd("80")]);
+      assert.equal((await lens.termsFor(lease, newcomer.address)).myDisputed, 0n);
+    });
+  });
+
   // ───────── Reentrancy on dispute payouts ─────────
 
   describe("a tenant contract can't re-enter while a dispute pays it", () => {

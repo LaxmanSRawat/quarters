@@ -9,7 +9,8 @@ import hre from "hardhat";
 // Since sprint 3 T1, leases are EIP-1167 clones, so LeaseFactory no longer carries
 // LeaseEscrow's code and each contract has the whole budget to itself. LeaseEscrow is
 // now the one to watch as the swap, move-out and dispute code lands. Since sprint 4 T1
-// its composite views live in LeaseLens, which is checked here too.
+// its composite views live in LeaseLens, which is checked here too. Sprint 5's
+// disputes took LeaseEscrow to 21,460 bytes, about 1 KB under the budget.
 
 const DEPLOYED_BUDGET = 22 * 1024;
 const INITCODE_LIMIT = 49_152;
