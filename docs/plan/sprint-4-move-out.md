@@ -4,7 +4,7 @@ Goal: when the tenants move out, the lease enters `Vacated` and a 14-day clock s
 
 Source of the stories: the "Prior Art & Design Research" doc, section *User stories → 4. Move-out*.
 
-Status: in progress. All four decisions answered 2026-12-13 with the recommended options (see the log at the end). T1–T2 done.
+Status: in progress. All four decisions answered 2026-12-13 with the recommended options (see the log at the end). T1–T3 done.
 
 ## Stories in scope
 
@@ -31,7 +31,7 @@ Each decision lists its options, with the recommended one first. The one chosen 
    - **Move the move-out and dispute logic into an external library.** This frees the most space, but the library has to be linked to the clone, the implementation and Etherscan verification, and every call through it costs a little more gas.
    - **Build move-out first and measure after it.** This is less work now. The views are the easiest part to move later, so this is less risky than the Clones refactor was. The cost is that sprint 5 starts with a refactor.
 2. **Store each deduction line on-chain, or only a running total per tenant?** US-23 (sprint 5) disputes one line and locks only that line's amount, so the contract has to know the lines by then.
-   - **(Recommended) Store each line now:** the amount filed, the amount actually charged after rounding, and which slots it applies to, kept in 2 storage slots. Each slot also keeps a running total. The description, evidence hash and URI go only in the event, as for swap claims. Sprint 5 then refers to a dispute by line ID, and no storage needs migrating. Each line costs about 45k more gas.
+   - **(Recommended) Store each line now:** the amount filed, the amount actually charged after rounding, and which slots it applies to, kept in 1 storage slot. Each slot also keeps a running total. The description, evidence hash and URI go only in the event, as for swap claims. Sprint 5 then refers to a dispute by line ID, and no storage needs migrating. Each line costs about 45k more gas.
    - **Running total per slot only, like swap claims.** This is cheaper now, but sprint 5 has to add line storage and rework how deductions are filed.
 3. **When can tenants redeem, and how does the landlord get paid?**
    - **(Recommended) Redemption opens when the 14-day window closes, or earlier if the landlord closes it with `closeDeductions()`.** Each tenant redeems for themselves (pull), and the landlord collects all deductions with one `collectDeductions()`. Nobody redeems while deductions can still arrive, so a deduction spread across shares always reaches everyone it names. Neither side's payout depends on the other doing anything. The early close lets an honest landlord return the money before day 14, which NY law also expects ("remainder due within 14 days").
@@ -61,7 +61,7 @@ uint64 vacatedAt;              // 0 until vacate
 uint64 deductionsCloseAt;      // vacatedAt + DEDUCTION_WINDOW, or earlier if closed
 uint256 deductionsOwed;        // charged to tenants, not yet collected by the landlord
 
-struct Deduction {             // one itemized line (US-20); 2 storage slots
+struct Deduction {             // one itemized line (US-20); 1 storage slot (128 + 120 + 8 bits)
     uint128 amount;            // what the landlord filed
     uint120 applied;           // what was actually charged: the sum of the rounded-down parts
     uint8 slots;               // bitmask of the slots it applies to (bit i = slot i)
@@ -112,6 +112,7 @@ A deduction filed after a roommate swap is charged to the slot's current holder,
 event LeaseVacated(address indexed by, uint64 vacatedAt, uint64 deductionsCloseAt);
 event DeductionFiled(uint256 indexed id, uint256 amount, uint256 applied, uint8 slots,
                      string description, bytes32 evidenceHash, string evidenceURI);
+event DeductionCharged(uint256 indexed id, uint256 indexed slot, address indexed tenant, uint256 amount);
 event DeductionsClosed(uint64 closedAt);
 event Redeemed(address indexed tenant, uint256 indexed slot, uint256 amount, uint256 deducted);
 event DeductionsCollected(uint256 amount);
@@ -130,7 +131,7 @@ The 14-day window and the 3-day swap window are constants (sprint 1, decision 5)
 
 - [x] **T1 Size work (decision 1).** Move the views into `LeaseLens`. `LeaseEscrow` keeps the getters the lens needs. The tests for `termsFor` and `getTenants` call the lens. The deploy scripts deploy and record the lens. The size test also covers `LeaseLens`. Done 2026-12-13: `termsFor(lease, account)` and `getTenants(lease)` moved to `LeaseLens`, which is stateless and has no owner. The lease gained only `tenantCount()` and `slotAt(i)` (tenant, share, paid). With at most 5 slots, the lens finds an account's slot and swap by scanning, so the lease needs no lookup getters. The small single-value reads (`isTenant`, `shareOf`, `hasPaid`, `swapOf`) stay on the lease. The lens returns nothing for the zero address, so an open slot never matches it. 2 tests added (143 total). Removing that guard fails one of them. The deploy scripts deploy, check, record and verify the lens, and `sample-lease-sepolia.ts` needs a record that includes one. Sizes after: `LeaseEscrow` 14,198 bytes (13.9 KB), down 2.0 KB from 16,193; `LeaseLens` 4.6 KB; `LeaseFactory` 2.3 KB. That leaves 8.1 KB (8,330 bytes) of the 22 KB budget for move-out and disputes.
 - [x] **T2 Vacate (US-19).** `vacate()`, `vacatedAt`, `deductionsCloseAt`, cancelling open swaps, `LeaseVacated`. Done 2026-12-13: someone who is neither the landlord nor a tenant gets `NotTenant`, and a tenant before `leaseEnd` gets `LeaseNotOver(leaseEnd)`. The two timestamps share one storage slot. Each open swap is deleted through `_clearSwap` with a `SwapCancelled` event, so its claims are dropped and the leaver keeps the slot. Every swap, funding and refund function already required its own state, so after vacating they all revert `WrongState` with no extra code. 6 tests in the new `test/MoveOut.ts` (149 total). An off-by-one at `leaseEnd`, or not cancelling swaps, each fails a test. Size: `LeaseEscrow` 14,821 bytes (+623).
-- [ ] **T3 Deductions (US-20).** `fileDeduction`, `closeDeductions`, line storage, the rounding-down split, burning tokens at filing, `deductionsOwed`.
+- [x] **T3 Deductions (US-20).** `fileDeduction`, `closeDeductions`, line storage, the rounding-down split, burning tokens at filing, `deductionsOwed`. Done 2026-12-13: `fileDeduction(amount, slots, description, evidenceHash, evidenceURI)` returns the line ID. A line takes 1 storage slot, not the 2 estimated (`uint128` amount, `uint120` applied, `uint8` slot mask). Public getters: `deductions(id)`, `deductionCount()`, `deducted(slot)` and `deductionsOwed`. One addition to the design: a `DeductionCharged(id, slot, tenant, amount)` event per charged slot, with the tenant indexed. Filtering by tenant gives each roommate their itemized statement, and the UI doesn't have to redo the rounding. A slot whose part rounds to 0 is skipped; a line where every part rounds to 0 reverts `ZeroAmount`. A line that would take any slot over its share reverts whole. The split loop is in a private `_chargeSlots` (the two calldata strings left too few stack slots otherwise). 9 tests added to `test/MoveOut.ts` (15 there, 158 total), checking the extended invariant after every line. An off-by-one at the window or at the share cap, not rounding to cents, or not burning tokens each fails a test. Size: `LeaseEscrow` 16,775 bytes (+1,954).
 - [ ] **T4 Redeem and collect (US-21, US-22).** `redeem`, `collectDeductions`, `Settled` at the last payout, and a reentrancy test through `HookCoin` and `ReentrantTenant`.
 - [ ] **T5 Reads.** The move-out fields in `termsFor`, `deductionCount` and `deductionAt`, and a size check.
 - [ ] **T6 Local deploy and a move-out demo script.** `scripts/demo-move-out.ts` on the local chain: vacate, file one line for one tenant and one spread line, move time past day 14, redeem, collect, and print the statement. Also a run with no deductions for US-21.

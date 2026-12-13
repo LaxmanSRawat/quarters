@@ -7,6 +7,8 @@ import { parseUnits, ZeroHash, sha256, toUtf8Bytes } from "ethers";
 // Sprint 4: move-out and redemption.
 // T2: the landlord, or a tenant after the lease ends, marks the lease vacated, which
 //     starts the 14-day deduction clock and cancels open swaps (US-19).
+// T3: within the window the landlord files itemized deductions against one tenant or
+//     spread across several by share, or closes the window early (US-20).
 
 const usd = (amount: string) => parseUnits(amount, 6);
 const DAY = 86_400n;
@@ -40,13 +42,14 @@ describe("Move-out (US-19 to US-22)", () => {
   });
 
   // A lease of $1,500 split 600 / 450 / 450 between t1, t2, t3, still in Funding.
-  async function createLease() {
+  async function createLease(shares = ["600", "450", "450"]) {
     const now = BigInt((await ethers.provider.getBlock("latest"))!.timestamp);
+    const amounts = shares.map(usd);
     const params = {
       monthlyRent: usd("1500"),
-      depositTotal: usd("1500"),
+      depositTotal: amounts.reduce((a, b) => a + b, 0n),
       tenants: [t1.address, t2.address, t3.address],
-      shares: [usd("600"), usd("450"), usd("450")],
+      shares: amounts,
       arbitrator: arbitrator.address,
       fundingDeadline: now + 7n * DAY,
       leaseEnd: now + 365n * DAY,
@@ -59,8 +62,8 @@ describe("Move-out (US-19 to US-22)", () => {
   }
 
   // The same lease, fully funded and Active.
-  async function activeLease() {
-    const lease = await createLease();
+  async function activeLease(shares?: string[]) {
+    const lease = await createLease(shares);
     for (const tenant of [t1, t2, t3]) {
       const share = await lease.shareOf(tenant.address);
       await (await usdc.faucet(tenant.address, share)).wait();
@@ -70,13 +73,29 @@ describe("Move-out (US-19 to US-22)", () => {
     return lease;
   }
 
-  // Coins held == fundedAmount == tokens issued × CENT (until deductions, T3).
+  // Coins held == fundedAmount == tokens × CENT + deductions charged but not collected.
   async function assertInvariant(lease: any) {
     const held = await usdc.balanceOf(await lease.getAddress());
     const funded = await lease.fundedAmount();
     assert.equal(held, funded, "coins held == fundedAmount");
-    assert.equal((await lease.totalSupply()) * CENT, funded, "tokens × CENT == fundedAmount");
+    assert.equal(
+      (await lease.totalSupply()) * CENT + (await lease.deductionsOwed()),
+      funded,
+      "tokens × CENT + deductionsOwed == fundedAmount",
+    );
   }
+
+  // An Active lease, vacated by the landlord: the deduction window is open.
+  async function vacatedLease(shares?: string[]) {
+    const lease = await activeLease(shares);
+    await (await lease.connect(landlord).vacate()).wait();
+    return lease;
+  }
+
+  const SLOT0 = 0b001, SLOT1 = 0b010, SLOT2 = 0b100, ALL = 0b111;
+  const deduct = async (lease: any, amount: bigint, slots: number, description = "Wall repair", uri = "") =>
+    (await lease.connect(landlord).fileDeduction(amount, slots, description, evidence, uri)).wait();
+  const tokens = (lease: any, who: any) => lease.balanceOf(who.address);
 
   function eventsNamed(lease: any, receipt: any, name: string) {
     return receipt.logs
@@ -189,5 +208,146 @@ describe("Move-out (US-19 to US-22)", () => {
     await assert.rejects(lease.connect(landlord).cancelLease(), /WrongState/);
     await assert.rejects(lease.connect(t1).withdrawRefund(), /WrongState/);
     await assert.rejects(lease.connect(t1).transfer(t2.address, 1n), /TransfersDisabled/);
+  });
+
+  // ───────── T3, US-20: itemized deductions ─────────
+
+  it("US-20: a line charged to one tenant burns their tokens and is recorded", async () => {
+    const lease = await vacatedLease();
+    assert.equal(await lease.connect(landlord).fileDeduction.staticCall(usd("120.50"), SLOT1, "Hole in bedroom wall", evidence, "ipfs://wall"), 0n);
+    const receipt = await deduct(lease, usd("120.50"), SLOT1, "Hole in bedroom wall", "ipfs://wall");
+
+    const [filed] = eventsNamed(lease, receipt, "DeductionFiled");
+    assert.equal(filed.id, 0n);
+    assert.equal(filed.amount, usd("120.50"));
+    assert.equal(filed.applied, usd("120.50"));
+    assert.equal(filed.slots, BigInt(SLOT1));
+    assert.equal(filed.description, "Hole in bedroom wall");
+    assert.equal(filed.evidenceHash, evidence);
+    assert.equal(filed.evidenceURI, "ipfs://wall");
+    const charged = eventsNamed(lease, receipt, "DeductionCharged");
+    assert.equal(charged.length, 1);
+    assert.deepEqual([charged[0].id, charged[0].slot, charged[0].tenant, charged[0].amount], [0n, 1n, t2.address, usd("120.50")]);
+
+    assert.equal(await lease.deducted(1), usd("120.50"));
+    assert.equal(await tokens(lease, t2), (usd("450") - usd("120.50")) / CENT);
+    assert.equal(await tokens(lease, t1), usd("600") / CENT); // the others are untouched
+    assert.equal(await lease.deducted(0), 0n);
+    assert.equal(await lease.deductionsOwed(), usd("120.50"));
+    assert.equal(await lease.deductionCount(), 1n);
+    const line = await lease.deductions(0);
+    assert.deepEqual([line.amount, line.applied, line.slots], [usd("120.50"), usd("120.50"), BigInt(SLOT1)]);
+    await assertInvariant(lease);
+  });
+
+  it("US-20: $100 spread over 333.34 / 333.33 / 333.33 charges 33.33 each, rounded down", async () => {
+    const lease = await vacatedLease(["333.34", "333.33", "333.33"]);
+    const receipt = await deduct(lease, usd("100"), ALL, "Repaint living room");
+
+    const [filed] = eventsNamed(lease, receipt, "DeductionFiled");
+    assert.equal(filed.amount, usd("100"));
+    assert.equal(filed.applied, usd("99.99"));
+    const parts = eventsNamed(lease, receipt, "DeductionCharged").map((e: any) => [e.slot, e.amount]);
+    assert.deepEqual(parts, [[0n, usd("33.33")], [1n, usd("33.33")], [2n, usd("33.33")]]);
+    for (const slot of [0, 1, 2]) assert.equal(await lease.deducted(slot), usd("33.33"));
+    assert.equal(await lease.deductionsOwed(), usd("99.99"));
+    const line = await lease.deductions(0);
+    assert.deepEqual([line.amount, line.applied], [usd("100"), usd("99.99")]);
+    await assertInvariant(lease);
+  });
+
+  it("US-20: a line naming two of three tenants splits by those two shares only", async () => {
+    const lease = await vacatedLease();
+    await deduct(lease, usd("10"), SLOT2, "Lost key");
+    const receipt = await deduct(lease, usd("105"), SLOT0 | SLOT1, "Kitchen counter burn");
+
+    const [filed] = eventsNamed(lease, receipt, "DeductionFiled");
+    assert.equal(filed.id, 1n);
+    // 105 × 600/1050 = 60, 105 × 450/1050 = 45: exact, nothing lost to rounding.
+    assert.equal(filed.applied, usd("105"));
+    assert.equal(await lease.deducted(0), usd("60"));
+    assert.equal(await lease.deducted(1), usd("45"));
+    assert.equal(await lease.deducted(2), usd("10")); // only its own line
+    assert.equal(await lease.deductionsOwed(), usd("115"));
+    assert.equal(await lease.deductionCount(), 2n);
+    await assertInvariant(lease);
+  });
+
+  it("US-20: lines are accepted until one second before day 14, not at it", async () => {
+    const lease = await vacatedLease();
+    const closeAt = await lease.deductionsCloseAt();
+    assert.equal(closeAt, (await lease.vacatedAt()) + DEDUCTION_WINDOW);
+
+    await nextBlockAt(closeAt - 1n);
+    await deduct(lease, usd("50"), SLOT0);
+
+    await nextBlockAt(closeAt);
+    await assert.rejects(
+      lease.connect(landlord).fileDeduction(usd("50"), SLOT0, "Late", evidence, "", GAS),
+      /DeductionWindowClosed/,
+    );
+    assert.equal(await lease.deducted(0), usd("50"));
+    await assert.rejects(lease.connect(landlord).closeDeductions(), /DeductionWindowClosed/);
+  });
+
+  it("US-20: the landlord can close the window early; nothing can be filed after", async () => {
+    const lease = await vacatedLease();
+    await deduct(lease, usd("25"), SLOT2);
+    const receipt = await (await lease.connect(landlord).closeDeductions()).wait();
+    const at = await blockTime(receipt);
+
+    assert.equal(await lease.deductionsCloseAt(), at);
+    assert.equal(eventsNamed(lease, receipt, "DeductionsClosed")[0].closedAt, at);
+    await assert.rejects(deduct(lease, usd("25"), SLOT2), /DeductionWindowClosed/);
+    await assert.rejects(lease.connect(landlord).closeDeductions(), /DeductionWindowClosed/);
+  });
+
+  it("US-20: a tenant can be charged up to their whole share, not a cent more", async () => {
+    const lease = await vacatedLease();
+    await deduct(lease, usd("400"), SLOT1);
+    await deduct(lease, usd("50"), SLOT1);
+    assert.equal(await lease.deducted(1), usd("450"));
+    assert.equal(await tokens(lease, t2), 0n);
+
+    await assert.rejects(deduct(lease, usd("0.01"), SLOT1), /DeductionsExceedShare/);
+    await assertInvariant(lease);
+  });
+
+  it("US-20: a spread line that would take one tenant over their share is rejected whole", async () => {
+    const lease = await vacatedLease();
+    await deduct(lease, usd("440"), SLOT2);
+    // $105 over slots 0 and 2 is 60 / 45; slot 2 has only 10 left.
+    await assert.rejects(deduct(lease, usd("105"), SLOT0 | SLOT2), /DeductionsExceedShare/);
+    assert.equal(await lease.deducted(0), 0n);
+    assert.equal(await tokens(lease, t1), usd("600") / CENT);
+    assert.equal(await lease.deductionCount(), 1n);
+  });
+
+  it("US-20: bad amounts, empty descriptions, zero hashes and bad slot masks revert", async () => {
+    const lease = await vacatedLease();
+    const file = (amount: bigint, slots: number, description = "x", hash = evidence) =>
+      lease.connect(landlord).fileDeduction(amount, slots, description, hash, "");
+    await assert.rejects(file(0n, SLOT0), /ZeroAmount/);
+    await assert.rejects(file(usd("10") + 1n, SLOT0), /NotWholeCents/);
+    await assert.rejects(file(usd("10"), SLOT0, ""), /EmptyDescription/);
+    await assert.rejects(file(usd("10"), SLOT0, "x", ZeroHash), /ZeroHash/);
+    await assert.rejects(file(usd("10"), 0), /BadSlots/);
+    await assert.rejects(file(usd("10"), 0b1000), /BadSlots/); // slot 3 doesn't exist
+    await assert.rejects(file(usd("10"), 0b1001), /BadSlots/);
+    // One cent across three tenants rounds to nothing for each of them.
+    await assert.rejects(file(usd("0.01"), ALL), /ZeroAmount/);
+    assert.equal(await lease.deductionCount(), 0n);
+  });
+
+  it("US-20: only the landlord files or closes, and only on a vacated lease", async () => {
+    const active = await activeLease();
+    await assert.rejects(deduct(active, usd("10"), SLOT0), /WrongState/);
+    await assert.rejects(active.connect(landlord).closeDeductions(), /WrongState/);
+
+    const lease = await vacatedLease();
+    for (const who of [t1, stranger, arbitrator]) {
+      await assert.rejects(lease.connect(who).fileDeduction(usd("10"), SLOT0, "x", evidence, ""), /NotLandlord/);
+      await assert.rejects(lease.connect(who).closeDeductions(), /NotLandlord/);
+    }
   });
 });

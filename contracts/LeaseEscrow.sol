@@ -8,7 +8,8 @@ import {IERC20Metadata} from "@openzeppelin/contracts/token/ERC20/extensions/IER
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuardTransient} from "@openzeppelin/contracts/utils/ReentrancyGuardTransient.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
-import {LeaseState, LeaseParams, SwapStatus, Swap} from "./LeaseTypes.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
+import {LeaseState, LeaseParams, SwapStatus, Swap, Deduction} from "./LeaseTypes.sol";
 
 /// @title LeaseEscrow
 /// @notice Holds one apartment's security deposit and enforces its terms. The contract is
@@ -88,6 +89,14 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     /// @notice End of the deduction window: vacatedAt + DEDUCTION_WINDOW, or earlier if the
     ///         landlord closes it. Deductions are accepted only before it (US-20).
     uint64 public deductionsCloseAt;
+    /// @notice Deductions charged to tenants (their tokens already burned) that the landlord
+    ///         hasn't collected yet. Invariant once vacated:
+    ///         stablecoin.balanceOf(this) == fundedAmount == totalSupply() * CENT + deductionsOwed.
+    uint256 public deductionsOwed;
+    /// @notice Every itemized deduction, by line ID (US-20).
+    Deduction[] public deductions;
+    /// @notice Total charged to each slot across all lines; never above the slot's share.
+    mapping(uint256 slot => uint256) public deducted;
 
     // ───────────────────────────── Events ─────────────────────────────
 
@@ -136,6 +145,26 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
     );
     /// @notice The tenants have moved out and the 14-day deduction clock is running (US-19).
     event LeaseVacated(address indexed by, uint64 vacatedAt, uint64 deductionsCloseAt);
+    /// @notice The landlord filed an itemized deduction (US-20). With DeductionCharged, this
+    ///         event is the line's full record: storage keeps only the amounts and slots.
+    /// @param amount What the landlord filed; `applied` is what was charged after rounding.
+    /// @param slots Bitmask of the slots it applies to (bit i = slot i).
+    /// @param evidenceHash SHA-256 of the evidence file (photos, invoice, ...), the proof.
+    /// @param evidenceURI Where to fetch that file, e.g. ipfs://...; may be empty.
+    event DeductionFiled(
+        uint256 indexed id,
+        uint256 amount,
+        uint256 applied,
+        uint8 slots,
+        string description,
+        bytes32 evidenceHash,
+        string evidenceURI
+    );
+    /// @notice One slot's part of deduction `id`: `amount` comes off `tenant`'s refund.
+    ///         Filter by tenant for one roommate's itemized statement.
+    event DeductionCharged(uint256 indexed id, uint256 indexed slot, address indexed tenant, uint256 amount);
+    /// @notice The landlord closed the deduction window before day 14.
+    event DeductionsClosed(uint64 closedAt);
 
     // ───────────────────────────── Errors ─────────────────────────────
 
@@ -176,6 +205,9 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
 
     // Move-out (sprint 4)
     error LeaseNotOver(uint64 leaseEnd);
+    error DeductionWindowClosed();
+    error BadSlots(uint8 slots);
+    error DeductionsExceedShare(uint256 slot, uint256 total, uint256 share);
 
     // ───────────────────────────── Modifiers ─────────────────────────────
 
@@ -579,6 +611,63 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         emit LeaseVacated(msg.sender, now_, closeAt);
     }
 
+    /// @notice File one itemized deduction against one or more tenants (US-20), before the
+    ///         deduction window closes. A line naming one slot charges it the whole amount.
+    ///         A line naming several splits the amount by their shares, each part rounded
+    ///         down to whole cents, so up to one cent per named slot isn't charged; `applied`
+    ///         in the event shows what was. The parts are burned from the tenants' share
+    ///         tokens now, so a token balance always shows what its holder will get back;
+    ///         the coins go to you with collectDeductions() once the window closes.
+    /// @dev Since vacate() the slots can't change hands, so each part is charged to the
+    ///      slot's current tenant. A newcomer from a roommate swap carries the slot from
+    ///      then on; the landlord's chance to charge the leaver was the swap's claim window.
+    /// @param amount Stablecoin base units, nonzero whole cents.
+    /// @param slots Bitmask of the slots it applies to (bit i = slot i): nonzero, existing
+    ///        slots only. No slot's total deductions can go above its share.
+    /// @param description What was damaged and why it costs this much; must not be empty.
+    /// @param evidenceHash SHA-256 of the evidence file; must be nonzero.
+    /// @param evidenceURI Where the evidence file can be fetched; may be empty.
+    /// @return id The line's ID.
+    function fileDeduction(
+        uint256 amount,
+        uint8 slots,
+        string calldata description,
+        bytes32 evidenceHash,
+        string calldata evidenceURI
+    ) external onlyLandlord inState(LeaseState.Vacated) returns (uint256 id) {
+        // LAW: NY GOL § 7-108: the itemized statement is due within 14 days of move-out;
+        // nothing filed after that can be kept.
+        if (block.timestamp >= deductionsCloseAt) revert DeductionWindowClosed();
+        _requireCents(amount);
+        if (bytes(description).length == 0) revert EmptyDescription();
+        if (evidenceHash == bytes32(0)) revert ZeroHash();
+        if (slots == 0 || slots >> _tenants.length != 0) revert BadSlots(slots);
+
+        id = deductions.length;
+        uint256 applied = _chargeSlots(id, amount, slots);
+        if (applied == 0) revert ZeroAmount(); // too small to give any slot a whole cent
+
+        deductionsOwed += applied;
+        deductions.push(
+            Deduction({amount: SafeCast.toUint128(amount), applied: SafeCast.toUint120(applied), slots: slots})
+        );
+        emit DeductionFiled(id, amount, applied, slots, description, evidenceHash, evidenceURI);
+    }
+
+    /// @notice End the deduction window before day 14, once you have filed everything (or
+    ///         have nothing to file), so the tenants can redeem now.
+    function closeDeductions() external onlyLandlord inState(LeaseState.Vacated) {
+        if (block.timestamp >= deductionsCloseAt) revert DeductionWindowClosed();
+        uint64 closedAt = uint64(block.timestamp);
+        deductionsCloseAt = closedAt;
+        emit DeductionsClosed(closedAt);
+    }
+
+    /// @notice Number of deduction lines filed; line IDs run from 0 to this minus 1.
+    function deductionCount() external view returns (uint256) {
+        return deductions.length;
+    }
+
     // ───────────────────────────── Reads (US-04) ─────────────────────────────
     // Small reads only. The composite views for the UI (termsFor, getTenants) live in
     // LeaseLens, built from these, so they don't take space in this contract (sprint 4 T1).
@@ -640,6 +729,30 @@ contract LeaseEscrow is Initializable, ERC20Upgradeable, ReentrancyGuardTransien
         s = _swaps[slot];
         if (s.status != SwapStatus.Approved) revert WrongSwapStatus(s.status);
         if (block.timestamp >= s.claimsCloseAt) revert ClaimWindowClosed();
+    }
+
+    /// @dev Splits deduction `id` of `amount` across the slots in `slots` by share, each part
+    ///      rounded down to whole cents (sprint 3, decision 3), and charges each slot its
+    ///      part by burning that many share tokens. Returns the total charged.
+    function _chargeSlots(uint256 id, uint256 amount, uint8 slots) private returns (uint256 applied) {
+        uint256 count = _tenants.length;
+        uint256 named; // sum of the named slots' shares
+        for (uint256 i; i < count; ++i) {
+            if (slots & (1 << i) != 0) named += _shares[i];
+        }
+        for (uint256 i; i < count; ++i) {
+            if (slots & (1 << i) == 0) continue;
+            uint256 share = _shares[i];
+            uint256 part = (amount * share / named) / CENT * CENT;
+            if (part == 0) continue;
+            uint256 total = deducted[i] + part;
+            if (total > share) revert DeductionsExceedShare(i, total, share);
+            deducted[i] = total;
+            applied += part;
+            address tenant = _tenants[i];
+            _burn(tenant, part / CENT);
+            emit DeductionCharged(id, i, tenant, part);
+        }
     }
 
     /// @dev Deletes a slot's swap and frees its incoming wallet for another swap.

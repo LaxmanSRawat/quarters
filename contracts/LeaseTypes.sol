@@ -68,3 +68,13 @@ struct Swap {
     uint256 price; // what the incoming tenant pays; at least the slot's share
     uint256 claimsTotal; // damage claimed against the departing share; at most the share
 }
+
+/// @notice One itemized move-out deduction (US-20). Line IDs count from 0 in filing order;
+///         sprint 5 disputes a line by its ID. Fits one storage slot.
+/// @dev The description, evidence hash and URI are only in the DeductionFiled event, and
+///      each slot's part only in DeductionCharged.
+struct Deduction {
+    uint128 amount; // what the landlord filed, stablecoin base units
+    uint120 applied; // what was charged: the sum of the parts, each rounded down to whole cents
+    uint8 slots; // bitmask of the slots it applies to (bit i = slot i)
+}
