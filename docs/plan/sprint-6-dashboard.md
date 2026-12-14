@@ -1,0 +1,228 @@
+# Sprint 6: Dashboard, evidence locker and AI damage report (US-10, US-27 to US-29)
+
+Goal: landlords, tenants and the arbitrator use the escrow from a web page instead of Etherscan. Each party sees the lease from their own side, with their share, everyone's shares, the timers and the actions open to them. Condition photos go into an evidence locker. Only their hash goes on-chain, and anyone on the lease can check that a file still matches it. An AI damage report compares move-in and move-out photos and drafts likely damage. It is advisory only: a person still files every claim. The dashboard and the locker server are hosted online for the demo.
+
+Source of the stories: the "Prior Art & Design Research" doc (US-10, and the UI halves of US-05 and US-07), and [backlog.md](backlog.md) (evidence locker, AI damage report). The locker and AI stories had no IDs, so they get new ones here (US-27 to US-29), as US-25 and US-26 did in sprint 1.
+
+Status: planned 2026-12-14. All four decisions answered 2026-12-14 (see the log at the end).
+
+## Stories in scope
+
+| ID | Story (short) | Priority | Acceptance criteria |
+| --- | --- | --- | --- |
+| US-10 | Tenant sees a dashboard with my share, everyone's shares and the lease state | Should | The UI reads balances and state from the chain |
+| US-05 *(UI half)* | The move-in report hash is shown in the UI | Could | Hash and URI shown; dropping a file re-hashes it and says whether it matches (sprint 1 T7) |
+| US-07 *(UI half)* | Share tokens are visible in the UI | Must | The tenant's token balance is shown as dollars, next to their share (sprint 2) |
+| US-27 *(new)* | A party uploads condition photos to the locker at move-in, at a swap or at move-out | Should | Photos stored per lease and per room; only lease parties can read them; the bundle's SHA-256 is ready to put on-chain as evidence |
+| US-28 *(new)* | Anyone on the lease checks that evidence hasn't changed | Should | The UI re-hashes the files and compares the result with the hash recorded on-chain |
+| US-29 *(new)* | A party runs an AI damage report comparing move-in and move-out photos | Could | Draft findings per room, with wear kept apart from damage and a cost range for damage only; stored in the locker with its own hash; labelled advisory; nothing is filed automatically |
+
+Carried over:
+- The read side is ready. `LeaseLens.termsFor`, `getTenants`, `getDeductions` and `getDisputes`, the small getters on each lease, and the events (`DeductionCharged`, `DeductionDisputed`, ...) are all the dashboard needs. **No contract changes are planned**, which matters because `LeaseEscrow` has only 1,068 bytes left (sprint 5). The Sepolia set from sprint 5 T8 stays as it is.
+- Every evidence field is already a SHA-256 hash plus an optional URI: the move-in report, swap claims, deductions and disputes. The locker produces those hashes, so it needs no contract change either (backlog, "Design choices in the MVP").
+- Open from sprint 4: tenants who never redeem. Unchanged; the dashboard only shows it.
+
+## Decisions
+
+Each decision lists its options, with the recommended one first. The one chosen is in the log at the end.
+
+1. **Front-end stack.**
+   - **(Recommended) Vite + React + TypeScript + ethers v6**, connecting to MetaMask directly (EIP-1193). It reuses the ABIs Hardhat already builds and the ethers version the scripts use. A static build can be hosted anywhere.
+   - **Next.js + wagmi + RainbowKit.** A better wallet picker, but more dependencies, a WalletConnect project ID, and viem next to ethers.
+   - **Plain HTML + JS, no build.** Quick to start, but hard to grow to every role's screens.
+2. **Where the photos live.**
+   - **(Recommended) A small locker server.** Parties sign in with their wallet (Sign-In with Ethereum, EIP-4361). The server checks on-chain that they belong to the lease and stores the files on its own disk. The AI report needs a server anyway, to keep the API key secret.
+   - **Encrypted files on IPFS.** No server holds the files, but sharing the decryption key between landlord, tenants and arbitrator roughly doubles the work.
+3. **Where it runs for the demo.**
+   - **(Recommended) Locally.** Nothing is published, and the photos and API key stay on the Mac.
+   - **Online.** A static front end plus a hosted locker server, reachable by the TA and the tenants from anywhere. This needs the repo pushed and the server's storage and secrets managed.
+4. **AI model and mode.** Estimates are for a 6-room apartment with 4 angles per room, comparing move-in and move-out (48 photos, one request per room).
+   - **(Recommended) Claude Opus 5.5**, about $0.50 to $1.10 per report.
+   - **Opus 5.5 through the Batch API**, half that price, with results within 24 hours.
+   - **Claude Sonnet 5.5**, about $0.30 to $0.80 per report and faster, but less thorough on subtle damage. The code is otherwise the same, so the model can change later.
+
+Taken without a question, following the earlier sprints:
+- **One repo, three packages.** npm workspaces keep the Hardhat project at the root and add `app/` (the dashboard), `locker/` (the server) and `shared/` (ABIs, deployed addresses, the manifest format and hashing, used by both). The contracts and their tests don't move.
+- **The browser computes every evidence hash itself** (WebCrypto SHA-256) before the wallet signs. The hash a landlord or tenant puts on-chain is then a commitment to the files they chose, not to whatever the server reports.
+- **Bundles are content-addressed and append-only.** A bundle's ID is its manifest hash. Nothing is ever overwritten or deleted, so evidence on-chain can't be swapped out on the server.
+- **Original photos are kept as uploaded**, EXIF included, because the capture time is evidence. Access control protects them. Only the resized copies sent to the model have their EXIF stripped.
+- **Tests:**
+  - Unit tests: `node:test` for `shared/` and `locker/`, Vitest for `app/`.
+  - End-to-end: Playwright against `npm run node` with `deploy:local`. A small EIP-1193 shim signs with the Hardhat test accounts, so no test has to drive MetaMask.
+  - AI: no test calls the model. The AI tests use a recorded response, and model runs happen only in a small manual eval, with your approval, because each run costs money.
+
+## Design
+
+### Architecture
+
+```
+Browser (app/, static build)                          Locker server (locker/)                 Chain
+  MetaMask ── sign txs ───────────────────────────────────────────────────────────────────→  LeaseFactory, LeaseEscrow clones
+  ethers reads (LeaseLens, events) ───────────────────────────────────────────────────────→  LeaseLens
+  SHA-256 of photos + manifest (WebCrypto)
+  sign-in message (EIP-4361) ──→  /auth: verify signature, issue a short-lived token
+  upload / download photos  ───→  /leases/:lease/bundles: role check ──── reads ─────────→  isLease, landlord, arbitrator, slots, swaps, events
+  run AI report             ───→  /leases/:lease/reports ──→ Claude API (claude-sonnet-5-5)
+                                  disk: bundles/<lease>/<manifestHash>/...
+```
+
+### Dashboard (app/)
+
+- **Connect:** MetaMask on Sepolia, or on the local chain in development. The app prompts a network switch when needed. Without a wallet the dashboard still opens read-only through a public Sepolia RPC endpoint.
+- **My leases:**
+  - As landlord, from `LeaseFactory.leasesOf(address)`.
+  - As tenant, by scanning `LeaseCreated` events from the deploy block and checking `termsFor(lease, me).isTenant`. Tenants aren't indexed in the event, and at class scale the scan is cheap.
+  - A direct link `?lease=0x…` always works. The app trusts a lease only if `isLease` is true.
+- **Lease page (US-10, US-07, US-05):**
+  - The state, with a timeline (Funding, then Active, Vacated and Settled).
+  - Every slot's tenant, share and whether it's paid.
+  - My share tokens shown as dollars.
+  - Funding progress.
+  - Each timer as a date plus a countdown: funding deadline, lease end, swap claim window, deduction window, dispute window, and each dispute's arbitration deadline.
+  - The move-in report's hash and URI, with a drop zone that re-hashes a file and says whether it matches.
+- **Actions by role.** Each button appears only when the contract would accept the call, and its form explains a revert in plain words (the custom error names map to messages).
+  - Tenant: fund (approve, then `fund`), walk away, withdraw a refund, request or cancel a swap, redeem, dispute a deduction or a swap claim.
+  - Incoming tenant: complete the swap.
+  - Landlord:
+    - Create a lease. The form checks the contract's rules before sending: whole cents, deposit at most one month's rent, shares that add up.
+    - Before full funding: set the move-in report, cancel, fill an open slot.
+    - Swaps: approve or reject, file claims, close claims.
+    - Move-out: vacate, file deductions (with a slot picker that previews each tenant's rounded-down part), close the window early, collect.
+  - Arbitrator: a queue of open disputes, each with the reason and evidence and a split form that must add up to the locked amount.
+  - Anyone: expire a lease past its funding deadline, release a dispute past 30 days.
+  - Factory owner: pause and unpause.
+- **Statements:** each tenant's itemized move-out statement, built from `DeductionFiled`, `DeductionCharged` and the dispute events, as the move-out demo prints it.
+
+### Evidence locker (locker/, US-27, US-28)
+
+- **Sign-in:**
+  1. The app asks for a nonce.
+  2. The wallet signs an EIP-4361 message bound to the locker's domain, the chain ID and that nonce.
+  3. The server verifies it with ethers and returns a token valid for 1 hour.
+  The front end and the server are on different hosts, so the token is a bearer token rather than a cookie.
+- **Who can read and upload:**
+  - The lease must be registered (`LeaseFactory.isLease`).
+  - The caller must be the landlord, the arbitrator, a current tenant, the incoming tenant of an open swap, or a former tenant (a departing tenant from `SwapCompleted`, or one who walked away from `TenantWithdrew`).
+  - Role reads are cached for 1 minute.
+- **Bundle:** one upload, with a kind (`move-in`, `swap`, `move-out`, `dispute`, `ai-report`) and photos labelled by room and angle, e.g. `bedroom-b/2.jpg`.
+- **Manifest:** a canonical JSON file. Its keys are sorted, and it lists every file's path, size, MIME type and SHA-256, plus the lease, the kind and who uploaded it.
+- **The on-chain hash** is the SHA-256 of the manifest. The URI is `https://<locker host>/leases/<lease>/bundles/<manifest hash>`: a hint where to fetch the files, while the hash is the proof.
+- **API:**
+  - `POST /auth/nonce`, `POST /auth/verify`
+  - `POST /leases/:lease/bundles` (multipart upload, checked against the manifest the browser sent)
+  - `GET /leases/:lease/bundles`, `GET …/bundles/:hash/manifest`, `GET …/bundles/:hash/files/:path`
+- **Limits:**
+  - JPEG, PNG and WebP only, checked by their magic bytes.
+  - 15 MB per photo, 200 photos per bundle.
+  - A per-account upload rate limit.
+- **Verify (US-28):** the app downloads the manifest and files, re-hashes them, and shows a check or a cross next to each evidence item on the lease page, comparing the result with the hash in the on-chain event or storage.
+- **"Use as evidence":** a bundle's hash and URI fill in the evidence fields of `setMoveInReport`, `fileSwapClaim`, `fileDeduction`, `disputeDeduction` and `disputeSwapClaims`.
+
+### AI damage report (US-29)
+
+- **Who and when:**
+  - Any lease party can run it, once the lease has a `move-in` bundle and a `move-out` bundle (or a swap bundle).
+  - The landlord runs it to draft deductions. A tenant runs it to check them before disputing.
+  - Limits: 5 reports per lease, and a server-wide daily spending cap. The hosted server spends money on every call, so both are enforced.
+- **Requests:**
+  - One request per room. It holds that room's move-in and move-out photos, paired by angle label, at most 20 images, so the stricter many-image size rule never applies.
+  - The server resizes each photo to at most 2,576 px on the long edge (at most 4,784 visual tokens) and strips EXIF from those copies.
+  - Rooms run in parallel.
+- **Model:**
+  - `claude-sonnet-5-5` through the Anthropic TypeScript SDK (`@anthropic-ai/sdk`), with adaptive thinking at the default `high` effort.
+  - Structured outputs (`output_config.format`) with a JSON schema, validated again on the server.
+  - The refusal fallback (`fallbacks: "default"`, beta `server-side-fallback-2026-07-01`), so a declined request is retried on a fallback model instead of failing the report.
+  - One fixed system prompt for every room: the task, the NY rule that ordinary wear and tear can't be deducted, and the output rules. It is marked for prompt caching, which saves a little across the rooms of a report once the prompt is long enough to qualify; the photos differ per room and can't be cached.
+- **Output per room:** findings, each with:
+  - `location`, and `photos` (the move-in and move-out file paths)
+  - `kind`: `damage`, `wear` or `unclear`
+  - `description`
+  - `confidence`: `low`, `medium` or `high`
+  - `suggestedCostUsd` `{low, high}`, for `damage` only
+  - `basis`: why it isn't wear
+
+  It also lists `notComparable` pairs (a different angle, lighting or framing). The schema has no field for a total, and the prompt asks for the lower estimate whenever evidence is weak. The report must not inflate claims (backlog).
+- **Result:**
+  - Stored in the locker as an `ai-report` bundle: the JSON, a readable HTML page, and the model name and settings used.
+  - Its hash can be attached to a claim or a deduction, so the arbitrator sees what the AI suggested next to what the landlord filed (backlog, "Auditable").
+  - In the app, the landlord can start a deduction draft from a finding, and a tenant can start a dispute from one. Both stay editable, and nothing is sent without the wallet's signature.
+- **Cost:**
+  - Each full-size photo costs up to 4,784 visual tokens. At $2 per million input tokens and $10 per million output tokens, 48 photos plus output comes to about $0.30 to $0.80 per report.
+  - Downsizing to 1,568 px roughly halves the photo part.
+  - The Batch API (half price, results within 24 hours) and Claude Opus 5.5 stay options, since only the model name and the request mode change.
+- **Credentials:** the hosted server holds an `ANTHROPIC_API_KEY` as a host secret. In local development, `ant auth login` works instead, or the same environment variable.
+- **Privacy:** report photos are sent to Anthropic's API. The app says so and asks the user to confirm before each report.
+
+### Hosting (decision 3)
+
+- **Front end:** a static build (`app/dist`) on Vercel, which works with a private repo, or on GitHub Pages. It is configured with the Sepolia addresses from `deployments/sepolia.json` and the locker's URL.
+- **Locker server:**
+  - A small Node host with a persistent disk (for example Fly.io with a volume, or Render with a disk). A host without a persistent disk would lose the photos on every restart.
+  - HTTPS from the host. CORS allows only the front end's origin.
+  - Secrets (the Anthropic key, the token-signing key) live in the host's secret store, never in the repo.
+- **What it needs first:**
+  - The repo pushed to GitHub, which you've held off on.
+  - Accounts on the two hosts.
+  - A Sepolia RPC endpoint for the server. Your Alchemy URL is fine server-side, but it must not go into the public front-end build.
+- **Free tiers and pricing** change often, so they are checked when T10 starts.
+
+## Tasks, in order
+
+The dashboard (T1–T5) is usable on its own, and so is the locker (T6–T7), so the sprint can stop after any group and still ship something whole.
+
+- [ ] **T1 Workspaces and shared code.** npm workspaces for `app/`, `locker/` and `shared/`. An `export:abi` script copies ABIs from `artifacts/` and addresses from `deployments/*.json` into `shared/`. The manifest format, canonical JSON and SHA-256 hashing go in `shared/`, with tests, including one that the browser and Node hash the same bytes alike.
+- [ ] **T2 App scaffold.** Vite + React + TypeScript in `app/`: network config for local and Sepolia, MetaMask connect, a wrong-network prompt, the read-only mode, and revert messages from the custom error names.
+- [ ] **T3 Dashboard (US-10, US-07, US-05 UI).** "My leases", and the lease page with shares, tokens, state, timers and the move-in report check.
+- [ ] **T4 Tenant and incoming-tenant actions, and statements.** Fund, walk away, refund, swap request, cancel and complete, redeem, dispute, release, and the itemized statement.
+- [ ] **T5 Landlord, arbitrator and admin actions.** Create a lease, move-in report, cancel, fill a slot, the swap decisions and claims, vacate, deductions with the split preview, close, collect, the arbitrator's queue and split, and pause.
+- [ ] **T6 Locker server (US-27).** Wallet sign-in, role checks against the chain, the bundles API, disk storage, limits, and tests against a local chain.
+- [ ] **T7 Locker in the app (US-27, US-28).** Upload by room and angle with the hash computed in the browser, "use as evidence" in the T4 and T5 forms, and the verify view on the lease page.
+- [ ] **T8 AI damage report (US-29).** The report endpoint, per-room requests to `claude-sonnet-5-5` with structured outputs, resizing, quotas and the spending cap, the report bundle, and the review screen with the draft-deduction and draft-dispute buttons. Tests use a recorded response. A short manual eval on 2–3 rooms with staged damage, with your approval and an agreed budget.
+- [ ] **T9 End-to-end tests and a local demo.** Playwright runs the main flows: create, fund, swap with a disputed claim, move-out with a deduction, dispute, ruling. A seed script loads sample photos into a local locker.
+- [ ] **T10 Hosting.** Once you approve pushing the repo: deploy the front end and the locker server, set the secrets and CORS, point the app at the sprint 5 Sepolia set, and smoke-test with the two MetaMask tenants and the arbitrator.
+
+## Test plan
+
+US-10, US-07, US-05
+- the lease page shows every slot's tenant, share and paid flag, and the connected tenant's token balance as dollars, for a lease in each state
+- timers show the right deadline in each state, and buttons appear only when the contract would accept the call
+- dropping the original move-in report shows a match; dropping any other file shows a mismatch
+- a lease address that `isLease` doesn't know is shown as untrusted
+
+Actions (T4, T5)
+- on the local chain, each action sends the right call and the page updates afterwards; a revert shows the mapped message, not a raw error
+- the deduction split preview matches what `fileDeduction` charges, including the rounding-down case (333.34 / 333.33 / 333.33)
+- the arbitrator's split form refuses a split that doesn't add up before sending
+
+US-27, US-28
+- a landlord, a tenant, the arbitrator and a former tenant can read a bundle; a stranger and a wallet from another lease get 403
+- a sign-in signed for another domain, chain or nonce, or an expired token, is refused
+- the manifest hash computed in the browser equals the server's and the one recorded on-chain; changing one byte of one photo makes verify fail
+- a bundle can't be overwritten; a non-image file or an oversized photo is refused
+
+US-29
+- with a recorded model response, the report is stored as a bundle whose JSON matches the schema; `wear` findings carry no cost
+- a response that fails the schema is rejected rather than stored
+- the sixth report on a lease and any report past the daily spending cap are refused before calling the model
+- a draft deduction started from a finding still needs the landlord to edit and sign it
+
+Hosting
+- the deployed app reads the sprint 5 Sepolia set; a tenant can fund the sample lease from MetaMask
+- the locker answers only the front end's origin over HTTPS, and the API key never appears in the front-end build
+
+## Decisions log
+
+| Date | Question | Decision |
+| --- | --- | --- |
+| 2026-12-14 | Front-end stack | Vite + React + TypeScript + ethers v6, MetaMask directly |
+| 2026-12-14 | Where the photos live | A small locker server with wallet sign-in and on-chain role checks |
+| 2026-12-14 | Where it runs for the demo | Online: a static front end plus a hosted locker server (needs the repo pushed first) |
+| 2026-12-14 | AI model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), one standard request per room |
+
+## Open questions
+
+1. **Pushing the repo.** T10 needs it. A private GitHub repo works with Vercel, while GitHub Pages on a free plan needs a public one.
+2. **Hosts and cost.** Which host for the locker server, and whether a paid disk (a few dollars a month) is acceptable.
+3. **Anthropic account for the report.** The hosted server needs an API key from a Claude Console account, separate from claude.ai. The spending cap in T8 should be set to whatever budget you choose.
+4. **iPhone photos.** iPhones save HEIC by default. Claude accepts JPEG, PNG, GIF and WebP, so either the upload converts HEIC or the guide asks for "Most Compatible" (JPEG).
+5. **Tenants who never redeem** (from sprint 4). Still open; the dashboard only shows unredeemed shares.

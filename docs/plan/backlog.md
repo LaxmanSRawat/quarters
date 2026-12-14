@@ -1,6 +1,6 @@
 # Backlog: after the MVP
 
-Ideas to take up once the MVP (sprints 1–6) is delivered. Not scheduled; no user-story IDs yet.
+Ideas to take up once the MVP (sprints 1–6) is delivered. The evidence locker and the AI damage report were moved into sprint 6 on 2026-12-14, as US-27 to US-29; see [sprint-6-dashboard.md](sprint-6-dashboard.md). The notes below are kept as the reasoning behind them.
 
 ## Evidence locker for move-in and move-out photos
 
