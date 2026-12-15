@@ -1,0 +1,66 @@
+// On-chain role checks for the locker: who is who on a lease, read through LeaseLens, plus
+// former tenants from the lease's events. Cached per Worker instance for a minute, so a
+// burst of uploads costs one round of RPC calls.
+
+import { Contract, JsonRpcProvider, ZeroAddress, zeroPadValue, id } from "ethers";
+import lensAbi from "../../shared/abi/LeaseLens.json" with { type: "json" };
+import type { Env } from "./index.ts";
+
+export interface Roles {
+  isLease: boolean;
+  landlord: boolean;
+  mediator: boolean;
+  tenant: boolean;
+  incoming: boolean; // the incoming tenant of an open swap
+  former: boolean; // left through a completed swap or by walking away
+  state: number; // LeaseState; -1 if not a lease
+  fundedAmount: bigint;
+}
+
+const cache = new Map<string, { at: number; roles: Roles }>();
+let provider: { url: string; p: JsonRpcProvider } | null = null;
+
+function rpc(env: Env): JsonRpcProvider {
+  if (!provider || provider.url !== env.RPC_URL) {
+    provider = { url: env.RPC_URL, p: new JsonRpcProvider(env.RPC_URL, Number(env.CHAIN_ID), { staticNetwork: true, batchMaxCount: 1 }) };
+  }
+  return provider.p;
+}
+
+export const isCurrentParty = (r: Roles) => r.landlord || r.mediator || r.tenant || r.incoming;
+
+export async function rolesFor(env: Env, lease: string, account: string): Promise<Roles> {
+  const key = `${lease}:${account}`;
+  const hit = cache.get(key);
+  const cacheMs = Number(env.ROLE_CACHE_SECONDS ?? 60) * 1000;
+  if (hit && Date.now() - hit.at < cacheMs) return hit.roles;
+  const p = rpc(env);
+  const factory = new Contract(env.FACTORY, ["function isLease(address) view returns (bool)"], p);
+  const none: Roles = { isLease: false, landlord: false, mediator: false, tenant: false, incoming: false, former: false, state: -1, fundedAmount: 0n };
+  if (!(await factory.isLease(lease))) {
+    cache.set(key, { at: Date.now(), roles: none });
+    return none;
+  }
+  const t = await new Contract(env.LENS, lensAbi, p).termsFor(lease, account === ZeroAddress ? ZeroAddress : account);
+  const roles: Roles = {
+    isLease: true,
+    landlord: String(t.landlord).toLowerCase() === account,
+    mediator: String(t.arbitrator).toLowerCase() === account,
+    tenant: Boolean(t.isTenant),
+    incoming: Boolean(t.isIncoming) && Number(t.mySwap.status) > 0,
+    former: false,
+    state: Number(t.state),
+    fundedAmount: BigInt(t.fundedAmount),
+  };
+  if (!isCurrentParty(roles) && account !== ZeroAddress) {
+    const topic = zeroPadValue(account, 32);
+    const from = Number(env.DEPLOY_BLOCK || 0);
+    const [swapped, walked] = await Promise.all([
+      p.getLogs({ address: lease, fromBlock: from, topics: [id("SwapCompleted(uint256,address,address,uint256,uint256)"), null, topic] }),
+      p.getLogs({ address: lease, fromBlock: from, topics: [id("TenantWithdrew(address,uint256,uint256)"), topic] }),
+    ]);
+    roles.former = swapped.length > 0 || walked.length > 0;
+  }
+  cache.set(key, { at: Date.now(), roles });
+  return roles;
+}

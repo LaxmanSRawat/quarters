@@ -59,3 +59,21 @@ test("refuses bad paths, types, duplicates and empty files", async () => {
   const report = await buildManifest({ ...base, kind: "ai-report", files: [{ path: "report/findings.json", bytes: "{}" }] });
   assert.equal(report.files[0].type, "application/json");
 });
+
+test("checkManifest accepts what buildManifest makes and refuses edits", async () => {
+  const { checkManifest } = await import("../src/manifest.ts");
+  const m = await buildManifest(base);
+  assert.deepEqual(checkManifest(JSON.parse(JSON.stringify(m))), m);
+  assert.throws(() => checkManifest({ ...m, extra: 1 }), ManifestError);
+  assert.throws(() => checkManifest({ ...m, files: [...m.files].reverse() }), ManifestError);
+  assert.throws(() => checkManifest({ ...m, kind: "ai-report", files: [{ ...m.files[0], path: "../x.jpg" }] }), ManifestError);
+  assert.throws(() => checkManifest({ ...m, lease: m.lease.toUpperCase().replace("0X", "0x") }), ManifestError);
+});
+
+test("sniffType reads the first bytes", async () => {
+  const { sniffType } = await import("../src/manifest.ts");
+  assert.equal(sniffType(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
+  assert.equal(sniffType(new TextEncoder().encode("%PDF-1.7")), "application/pdf");
+  assert.equal(sniffType(new TextEncoder().encode(' {"a":1}')), "application/json");
+  assert.equal(sniffType(new TextEncoder().encode("MZ")), null);
+});

@@ -104,6 +104,49 @@ export async function buildManifest(input: {
   };
 }
 
+/**
+ * Check a manifest someone sent (the locker does this before accepting any file): the
+ * shape, the kind, every path and type, sizes and order. Throws a ManifestError naming
+ * the first problem. The files themselves are checked against `sha256` as they arrive.
+ */
+export function checkManifest(value: unknown): Manifest {
+  const m = value as Manifest;
+  if (!m || typeof m !== "object") throw new ManifestError("The manifest must be a JSON object.");
+  const keys = Object.keys(m).sort().join(",");
+  if (keys !== "chainId,createdAt,files,kind,lease,uploader,version") throw new ManifestError("The manifest has missing or extra fields.");
+  if (m.version !== MANIFEST_VERSION) throw new ManifestError(`Unknown manifest version ${m.version}.`);
+  if (!Number.isSafeInteger(m.chainId) || !Number.isSafeInteger(m.createdAt)) throw new ManifestError("chainId and createdAt must be whole numbers.");
+  if (!BUNDLE_KINDS.includes(m.kind)) throw new ManifestError(`Unknown bundle kind "${m.kind}".`);
+  for (const [field, v] of [["lease", m.lease], ["uploader", m.uploader]] as const) {
+    if (typeof v !== "string" || !/^0x[0-9a-f]{40}$/.test(v)) throw new ManifestError(`${field} must be a lowercase 0x address.`);
+  }
+  if (!Array.isArray(m.files) || m.files.length === 0) throw new ManifestError("A bundle needs at least one file.");
+  if (m.files.length > MAX_FILES) throw new ManifestError(`A bundle holds at most ${MAX_FILES} files.`);
+  let previous = "";
+  for (const f of m.files) {
+    if (!f || Object.keys(f).sort().join(",") !== "path,sha256,size,type") throw new ManifestError("Each file needs exactly path, size, type and sha256.");
+    if (typeof f.path !== "string" || f.path <= previous) throw new ManifestError("Files must be sorted by path, each path once.");
+    previous = f.path;
+    if (typeFor(f.path, m.kind) !== f.type) throw new ManifestError(`"${f.path}" has the wrong type.`);
+    if (!Number.isSafeInteger(f.size) || f.size <= 0 || f.size > MAX_FILE_BYTES) throw new ManifestError(`"${f.path}" must be between 1 byte and 15 MB.`);
+    if (typeof f.sha256 !== "string" || !/^0x[0-9a-f]{64}$/.test(f.sha256)) throw new ManifestError(`"${f.path}" needs a lowercase 0x SHA-256.`);
+  }
+  return m;
+}
+
+/** What the first bytes of a file say it is, for the types a bundle accepts; null if none. */
+export function sniffType(head: Uint8Array): string | null {
+  const at = (i: number, ...bytes: number[]) => bytes.every((b, k) => head[i + k] === b);
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x89, 0x50, 0x4e, 0x47)) return "image/png";
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return "image/webp";
+  if (at(0, 0x25, 0x50, 0x44, 0x46, 0x2d)) return "application/pdf";
+  const first = head.find((b) => b !== 0x20 && b !== 0x0a && b !== 0x0d && b !== 0x09);
+  if (first === 0x7b) return "application/json";
+  if (first === 0x3c) return "text/html";
+  return null;
+}
+
 export function manifestBytes(manifest: Manifest): Uint8Array {
   return new TextEncoder().encode(canonicalJson(manifest));
 }

@@ -1,0 +1,22 @@
+# The Quarters evidence locker (sprint 6 T6). Local: `npm run locker:dev` (writes .dev.vars
+# from shared/deployments/local.json, then `wrangler dev`). Nothing here is deployed until
+# the bucket, KV namespace and secrets are created in the Cloudflare account.
+name = "quarters-locker"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+
+[vars]
+NETWORK = "sepolia"
+CHAIN_ID = "11155111"
+ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:5174"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "quarters-locker"
+
+[[kv_namespaces]]
+binding = "KV"
+id = "set-when-created"
+
+[triggers]
+crons = ["17 4 * * *"]

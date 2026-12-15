@@ -24,3 +24,7 @@ app/dist/
 .taste-skill/gate-hook-missing.txt
 *.tsbuildinfo
 .e2e/
+
+# the locker
+locker/.dev.vars
+locker/.wrangler/

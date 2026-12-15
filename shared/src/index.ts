@@ -7,3 +7,4 @@ export * from "./errors.ts";
 export * from "./deployments.ts";
 export * from "./states.ts";
 export * from "./lease-file.ts";
+export * from "./siwe.ts";

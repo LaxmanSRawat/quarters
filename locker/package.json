@@ -1,0 +1,20 @@
+{
+  "name": "@quarters/locker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The Quarters evidence locker: a Cloudflare Worker over R2 with wallet sign-in and on-chain role checks (sprint 6 T6)",
+  "scripts": {
+    "dev": "node scripts/dev-vars.mjs && wrangler dev --port 8787",
+    "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test test/*.test.ts",
+    "check": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "ethers": "^6.17.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20260702.1",
+    "typescript": "^7.0.2",
+    "wrangler": "^4.71.0"
+  }
+}

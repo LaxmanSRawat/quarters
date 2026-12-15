@@ -95,6 +95,17 @@ Browser (app/, static build)                          Locker server (locker/)   
 
 ### Evidence locker (locker/, US-27, US-28)
 
+**Revised 2026-12-15 (supersedes the disk storage and Node host below where they differ):**
+- **Where it runs:** a Cloudflare Worker (free plan: 100,000 requests a day, 10 ms of CPU per request; waiting on the chain or R2 doesn't count). The app is on Cloudflare Pages, and files are in R2 (free: 10 GB, 1 million writes a month).
+- **Uploads go straight from the browser to R2** through short-lived signed upload links that carry the file's SHA-256, so R2 refuses bytes that don't match the hash the browser computed and the Worker never handles photo bytes. (To confirm in Cloudflare's R2 docs before building: checksum support on signed uploads.)
+- **The lease file before the lease exists:** the landlord's wallet signs the upload, and the locker keeps it as pending until a lease with that hash appears on-chain; pending files without a lease are deleted after 24 hours.
+- **Readers:** the landlord, the mediator, current tenants, the incoming tenant of an open swap, and former tenants for the evidence from their time (from `SwapCompleted` and `TenantWithdrew`). Downloads are signed links valid for about 10 minutes. Only the sample lease is public.
+- **Small state** (sign-in nonces, pending uploads, the bundle index) in Workers KV or D1, both on free tiers.
+- **HEIC photos** are converted to JPEG in the browser before hashing.
+- **Retention:** a closed lease's files are deleted after 1 year.
+- **Move-in flow:** the landlord's photo set goes into the move-in bundle with the lease file before the lease link is sent; each roommate ticks "these photos match the apartment" before Pay opens, and can flag a photo instead. The app re-reads the hash at payment so a roommate never pays against a set they didn't see.
+- **Deploys** from the Mac with the Cloudflare and Netlify command-line tools, so the repo doesn't have to be pushed first; each Netlify production deploy costs 15 credits, so the report function deploys rarely.
+
 - **Sign-in:**
   1. The app asks for a nonce.
   2. The wallet signs an EIP-4361 message bound to the locker's domain, the chain ID and that nonce.
@@ -249,6 +260,10 @@ Hosting
 | 2026-12-15 | Mediator consent | No contract change. Roommates see the mediator before paying, and the app and FAQ say that paying a share means accepting them |
 | 2026-12-15 | A roommate who doesn't pay | Use what the contract already does: the landlord calls the lease off before the deadline, or anyone closes it after; everyone who paid takes 100% back, and the landlord starts a new lease prefilled from the old one |
 | 2026-12-15 | Later, not this sprint | Inviting roommates by link to collect wallets, saving drafts, lease templates for multi-unit landlords |
+| 2026-12-15 | T6 storage | Object storage: Cloudflare R2 (replaces "the server's own disk") |
+| 2026-12-15 | T6 hosting, free tiers only | App on Cloudflare Pages; locker API on a Cloudflare Worker; files in R2. The AI report (T8) runs as a Netlify background function through Netlify's AI Gateway (Claude Sonnet 5.5, billed in the user's Netlify credits, no Anthropic key), instead of moving the Worker to the $5 plan |
+| 2026-12-15 | Move-in photos | The landlord photographs the apartment and records the set (with the lease file) before sending the lease link. Each roommate reviews the photos and ticks that they match before paying; paying is the on-chain acceptance, since the report locks at the first payment. A roommate who disagrees flags a photo instead of paying, and the landlord can retake it while nobody has paid |
+| 2026-12-15 | Retention | A lease's files are deleted 1 year after it closes; the hashes stay on the chain |
 | 2026-12-14 | Illustrations | Generated in Gemini (Nano Banana Pro), three images, prompts in `docs/design/assets.md`; CC0 3dicons tinted lime meanwhile |
 
 ## Open questions
@@ -257,6 +272,6 @@ Hosting
 
 1. **Pushing the repo.** T10 needs it. A private GitHub repo works with Vercel, while GitHub Pages on a free plan needs a public one.
 2. **Hosts and cost.** Which host for the locker server, and whether a paid disk (a few dollars a month) is acceptable.
-3. **Anthropic account for the report.** The hosted server needs an API key from a Claude Console account, separate from claude.ai. The spending cap in T8 should be set to whatever budget you choose.
+3. **Anthropic account for the report.** Resolved 2026-12-15: Netlify's AI Gateway runs Claude Sonnet 5.5 in a Netlify background function, billed in the user's Netlify credits, with no separate Anthropic key. The spending cap in T8 becomes a credit cap (about 180 credits per dollar of model use, so a $0.30 to $0.80 report is roughly 55 to 145 credits).
 4. **iPhone photos.** iPhones save HEIC by default. Claude accepts JPEG, PNG, GIF and WebP, so either the upload converts HEIC or the guide asks for "Most Compatible" (JPEG).
 5. **Tenants who never redeem** (from sprint 4). Still open; the dashboard only shows unredeemed shares.

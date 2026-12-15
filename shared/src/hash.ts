@@ -11,7 +11,7 @@ function toBytes(data: Bytes): Uint8Array {
 /** SHA-256 as 0x-prefixed lowercase hex: the bytes32 the contracts store. */
 export async function sha256Hex(data: Bytes): Promise<`0x${string}`> {
   const bytes = toBytes(data);
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes as BufferSource);
+  const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
   let hex = "";
   for (const b of new Uint8Array(digest)) hex += b.toString(16).padStart(2, "0");
   return `0x${hex}`;

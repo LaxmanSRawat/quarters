@@ -1,0 +1,23 @@
+// Writes locker/.dev.vars for local development: the local chain's addresses and a random
+// token secret. .dev.vars is git-ignored; the deployed Worker gets real secrets instead.
+import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+
+const deployment = new URL("../../shared/deployments/local.json", import.meta.url);
+if (!existsSync(deployment)) {
+  console.error("No local deployment. Run `npm run node`, `npm run deploy:local` and `npm run export:abi` first.");
+  process.exit(1);
+}
+const d = JSON.parse(readFileSync(deployment, "utf8"));
+const vars = {
+  NETWORK: "local",
+  CHAIN_ID: String(d.chainId ?? 31337),
+  RPC_URL: "http://127.0.0.1:8545",
+  FACTORY: d.contracts.LeaseFactory,
+  LENS: d.contracts.LeaseLens,
+  DEPLOY_BLOCK: String(d.deployBlock ?? 0),
+  SAMPLE_LEASE: d.sampleLease?.address ?? "",
+  TOKEN_SECRET: randomBytes(32).toString("hex"),
+};
+writeFileSync(new URL("../.dev.vars", import.meta.url), Object.entries(vars).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
+console.log(`locker/.dev.vars written for chain ${vars.CHAIN_ID} (factory ${vars.FACTORY})`);
