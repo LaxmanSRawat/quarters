@@ -170,9 +170,19 @@ Browser (app/, static build)                          Locker server (locker/)   
 
 The dashboard (T1–T5) is usable on its own, and so is the locker (T6–T7), so the sprint can stop after any group and still ship something whole.
 
-- [ ] **T1 Workspaces and shared code.** npm workspaces for `app/`, `locker/` and `shared/`. An `export:abi` script copies ABIs from `artifacts/` and addresses from `deployments/*.json` into `shared/`. The manifest format, canonical JSON and SHA-256 hashing go in `shared/`, with tests, including one that the browser and Node hash the same bytes alike.
-- [ ] **T2 App scaffold.** Vite + React + TypeScript in `app/`: network config for local and Sepolia, MetaMask connect, a wrong-network prompt, the read-only mode, and revert messages from the custom error names.
-- [ ] **T3 Dashboard (US-10, US-07, US-05 UI).** "My leases", and the lease page with shares, tokens, state, timers and the move-in report check.
+- [x] **T1 Workspaces and shared code.** npm workspaces for `app/`, `locker/` and `shared/`. An `export:abi` script copies ABIs from `artifacts/` and addresses from `deployments/*.json` into `shared/`. The manifest format, canonical JSON and SHA-256 hashing go in `shared/`, with tests, including one that the browser and Node hash the same bytes alike.
+- [x] **T2 App scaffold.** Vite + React + TypeScript in `app/`: network config for local and Sepolia, MetaMask connect, a wrong-network prompt, the read-only mode, and revert messages from the custom error names.
+- [x] **Homepage (added 2026-12-14, rebuilt problem-first the same day).** `app/index.html` on the taste-skill kit, styled from `DESIGN.md`; copy in `docs/design/homepage-copy.md`. Placeholder art (tinted 3dicons and a drawn window) until the Gemini images in `docs/design/assets.md` arrive. Taste gate: PASS on round 2, with 4 waivers (`.taste-skill/waivers.json`).
+- [~] **T3 Dashboard (US-10, US-07, US-05 UI).** "My leases", and the lease page with shares, tokens, state, timers and the move-in report check, as three role views (roommate, landlord, mediator) rather than one shared screen (decided 2026-12-14).
+  - Done 2026-12-14:
+    - **My leases:** every lease naming the connected wallet, grouped by role. Any lease opens from its link, address or fingerprint, or from the lease file.
+    - **Wallet chip:** shows the wallet, account and network, with copy, Etherscan and disconnect.
+    - **Lease page:** street address and names from the lease file (checked against the on-chain hash), the deposit share by share, the stages with dates, people, the signed agreement with a PDF check, the dated public record, and a "seeing it as" picker for each party's view.
+    - **Visitors:** a one-time dialog explains the visitor view.
+    - **The sample lease:** previews of each later stage (running, a roommate swap, moved out, closed), made up from its real terms and marked as previews.
+  - Still to do: deductions statement, swap and dispute detail, timers for the later windows.
+- [x] **Calling off a lease that can't start (from T4 and T5, 2026-12-15).** The landlord's "Call off this lease" (`cancelLease`), "Close this lease" once the deadline has passed (`expireFunding`), each paid roommate's "Take back" (`withdrawRefund`), and "Start a new lease with these details", which prefills the create form. Also a "Get test USDC" button (`MockUSDC.faucet`) for a roommate about to pay.
+- [x] **Create a lease (from T5, pulled forward 2026-12-14).** The form checks the contract's rules before MetaMask opens. The street, names and agreement go into a lease file (`lease/details.json`, plus `lease/agreement.pdf` if attached) inside the move-in bundle, and its manifest hash is recorded as the move-in report hash. The new lease's address is predicted from the factory's nonce, so the manifest can name it; if another lease lands first, the app records a corrected file. Tested on an in-process chain.
 - [ ] **T4 Tenant and incoming-tenant actions, and statements.** Fund, walk away, refund, swap request, cancel and complete, redeem, dispute, release, and the itemized statement.
 - [ ] **T5 Landlord, arbitrator and admin actions.** Create a lease, move-in report, cancel, fill a slot, the swap decisions and claims, vacate, deductions with the split preview, close, collect, the arbitrator's queue and split, and pause.
 - [ ] **T6 Locker server (US-27).** Wallet sign-in, role checks against the chain, the bundles API, disk storage, limits, and tests against a local chain.
@@ -218,8 +228,25 @@ Hosting
 | 2026-12-14 | Where the photos live | A small locker server with wallet sign-in and on-chain role checks |
 | 2026-12-14 | Where it runs for the demo | Online: a static front end plus a hosted locker server (needs the repo pushed first) |
 | 2026-12-14 | AI model | Claude Sonnet 5.5 (`claude-sonnet-5-5`), one standard request per room |
+| 2026-12-14 | App name and mark | **Quarters**, with a four-pane window mark (one pane lime = one roommate's share); the rounded-square version (logo A, `docs/design/brand/quarters-mark.svg`) chosen over the arch. Rejected: Depsec (already means dependency security), Secdep (too narrow, since a secure deposit isn't the main selling point) |
+| 2026-12-14 | Visual reference | Dribbble "Digital banking & payment web ui design" (Roohi Koohi): its palette, pills and line-art-plus-3D-coin style, refined with the impeccable and taste skills. See `DESIGN.md` |
+| 2026-12-14 | Homepage audience and pitch | Roommates and landlords equally; lead with the whole lease lifecycle, of which pass-ons are one step. Copy in `docs/design/homepage-copy.md` |
+| 2026-12-14 | Crypto vocabulary | Plain outcomes first, as Coinbase and Rainbow do. Name the contract once; wallet and Sepolia details go in "How it works", the FAQ and the connect flow |
+| 2026-12-14 | Homepage review | Problem first, in complete sentences (Aurachain's lease-registration use case as the model). Drop the hero status card ("Funding" means nothing to a renter). Say plainly that the lease is on-chain and each share is a token, and why that helps |
+| 2026-12-14 | Role screens | A separate view per role in the app (roommate, landlord, mediator), shown on the homepage as three stacked product screens |
+| 2026-12-14 | Arbitrator's name | Shown to users as "mediator"; `arbitrator` stays in the contracts. Contract states get plain names in the UI (Funding is "Collecting the deposit", Vacated is "Moved out", Settled is "Closed") |
+| 2026-12-14 | Lease details (street, names, agreement) | Off the chain, in a lease file inside the move-in bundle; the lease records its hash. A home address and names on a public chain would be readable by anyone forever, and `LeaseEscrow` has about 1 KB left. Until the locker (T6), the file lives in the landlord's browser and travels as a download |
+| 2026-12-14 | Finding a lease as a roommate | By wallet (leases naming you), by link, or by the lease file's fingerprint (the user's "document hash" idea) |
+| 2026-12-14 | Homepage review 2 | Leases named by street everywhere; lease details in each role screen; dots on the stepped sections; blockchain promises as the same stepped component; side rail and back-to-top; questions and get-started on their own pages; class-project note at the end |
+| 2026-12-15 | Usability review (two simulated first-time users, `usability-feedback.md`) | Fixed: inline checks on the create form, a sign button at the end of the form, the phone menu, test-USDC and Sepolia-ETH help, the itemized statement in the sample's moved-out preview, FAQ alignment and copy gaps. Judged not bugs: deduction rounding (the contract's rule), per-roommate disputes, the 30-day mediator default, one-roommate leases |
+| 2026-12-15 | Mediator consent | No contract change. Roommates see the mediator before paying, and the app and FAQ say that paying a share means accepting them |
+| 2026-12-15 | A roommate who doesn't pay | Use what the contract already does: the landlord calls the lease off before the deadline, or anyone closes it after; everyone who paid takes 100% back, and the landlord starts a new lease prefilled from the old one |
+| 2026-12-15 | Later, not this sprint | Inviting roommates by link to collect wallets, saving drafts, lease templates for multi-unit landlords |
+| 2026-12-14 | Illustrations | Generated in Gemini (Nano Banana Pro), three images, prompts in `docs/design/assets.md`; CC0 3dicons tinted lime meanwhile |
 
 ## Open questions
+
+0. **Recording the sample lease file on Sepolia.** `npm run sample:details` sends one transaction from the deployer (`setMoveInReport` on lease 0, allowed while nobody has paid). Until it runs, the sample lease page shows its details as a draft.
 
 1. **Pushing the repo.** T10 needs it. A private GitHub repo works with Vercel, while GitHub Pages on a free plan needs a public one.
 2. **Hosts and cost.** Which host for the locker server, and whether a paid disk (a few dollars a month) is acceptable.

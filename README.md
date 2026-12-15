@@ -36,6 +36,27 @@ Dispute demo (sprint 5, also on a throwaway chain):
 npm run demo:disputes
 ```
 
+## App (sprint 6)
+
+npm workspaces: `shared/` (ABIs, deployed addresses, evidence manifests, hashing, revert messages) and `app/` (the Quarters homepage and dashboard, Vite + React + ethers).
+
+```sh
+npm run export:abi    # after compile or a deploy: copies ABIs and deployments into shared/
+npm run test:shared   # node:test for shared/
+npm run app:dev       # http://localhost:5173/ (homepage) and /app/ (dashboard), reading Sepolia
+VITE_NETWORK=local npm run app:dev   # against npm run node + deploy:local
+npm test -w app       # Vitest for app/
+npm run app:build     # static build in app/dist
+npm run sample:file   # rebuild the sample lease's file and agreement PDF in app/public/samples
+npm run sample:details  # one Sepolia transaction: record that file's fingerprint on lease 0
+```
+
+Pages: `/` (homepage), `/start/` (get started, as a roommate or a landlord), `/questions/`, and `/app/` (my leases, `#create` to create a lease, `?lease=0x…` for a lease, `?find=0x…` to find a lease by its lease file's fingerprint).
+
+A lease's street address, names and signed agreement stay off the chain in its lease file (`shared/src/lease-file.ts`), carried in the move-in bundle; the lease records the bundle's hash, so anyone can check a lease file they were sent.
+
+Design: `PRODUCT.md`, `DESIGN.md` and `docs/design/`.
+
 ## Sepolia
 
 Deployed and verified on Etherscan on 2026-12-13 (sprint 5; addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract. `LeaseLens` holds the read-only views (`termsFor(lease, account)`, `getTenants(lease)`, `getDeductions(lease)`, `getDisputes(lease)`) for any lease. The deployer owns `LeaseFactory` and can pause new leases.
