@@ -3,7 +3,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { BrowserProvider, JsonRpcProvider, getAddress, type JsonRpcSigner } from "ethers";
-import { NETWORK } from "./config.ts";
+import { NETWORK, PUBLIC_RPC } from "./config.ts";
 
 interface Eip1193 {
   isMetaMask?: boolean;
@@ -15,6 +15,34 @@ declare global {
   interface Window {
     ethereum?: Eip1193;
   }
+}
+
+/**
+ * Development only: a wallet that signs with the local Hardhat node's unlocked test
+ * accounts, so the flows can be clicked through without MetaMask. It exists only in the
+ * dev server against `VITE_NETWORK=local`, chosen with `?dev-account=<index>` (0 is the
+ * deployer); production builds drop it (import.meta.env.DEV is false there).
+ */
+function devWallet(): Eip1193 | undefined {
+  if (!import.meta.env.DEV || NETWORK.name !== "local" || typeof window === "undefined") return undefined;
+  const fromUrl = new URLSearchParams(location.search).get("dev-account");
+  if (fromUrl !== null) localStorage.setItem("quarters:dev-account", fromUrl);
+  const index = fromUrl ?? localStorage.getItem("quarters:dev-account");
+  if (index === null) return undefined;
+  const rpc = async (method: string, params: unknown[] = []) => {
+    const res = await fetch(PUBLIC_RPC.local, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+    const body = await res.json();
+    if (body.error) throw Object.assign(new Error(body.error.message), { code: body.error.code, data: body.error.data });
+    return body.result;
+  };
+  return {
+    isMetaMask: false,
+    async request({ method, params }) {
+      if (method === "eth_accounts" || method === "eth_requestAccounts") return [((await rpc("eth_accounts")) as string[])[Number(index)]];
+      if (method.startsWith("wallet_")) return null;
+      return rpc(method, params ?? []);
+    },
+  };
 }
 
 export type WalletStatus = "no-wallet" | "disconnected" | "connecting" | "connected";
@@ -40,7 +68,7 @@ const Ctx = createContext<WalletState | null>(null);
 const hex = (n: number) => `0x${n.toString(16)}`;
 
 export function WalletProvider({ children }: { children: ReactNode }) {
-  const eth = typeof window === "undefined" ? undefined : window.ethereum;
+  const eth = useMemo(() => devWallet() ?? (typeof window === "undefined" ? undefined : window.ethereum), []);
   const reader = useMemo(() => new JsonRpcProvider(NETWORK.rpcUrl, NETWORK.chainId, { staticNetwork: true }), []);
   const [address, setAddress] = useState<string | null>(null);
   const [chainId, setChainId] = useState<number | null>(null);
@@ -122,7 +150,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     setAddress(null);
   }, [eth]);
 
-  const walletName = eth?.isMetaMask ? "MetaMask" : "Browser wallet";
+  const walletName = eth?.isMetaMask ? "MetaMask" : NETWORK.name === "local" && import.meta.env.DEV ? "the dev wallet" : "Browser wallet";
   const status: WalletStatus = !eth ? "no-wallet" : connecting ? "connecting" : address ? "connected" : "disconnected";
   const wrongNetwork = status === "connected" && chainId !== null && chainId !== NETWORK.chainId;
 

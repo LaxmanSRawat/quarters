@@ -47,6 +47,7 @@ npm run app:dev       # http://localhost:5173/ (homepage) and /app/ (dashboard),
 VITE_NETWORK=local npm run app:dev   # against npm run node + deploy:local
 npm test -w app       # Vitest for app/
 npm run app:build     # static build in app/dist
+npm run e2e:tenant    # click-through test of the tenant flows on the local chain (setup in scripts/e2e/tenant-flow.mjs)
 npm run sample:file   # rebuild the sample lease's file and agreement PDF in app/public/samples
 npm run sample:details  # one Sepolia transaction: record that file's fingerprint on lease 0
 ```

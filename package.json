@@ -22,7 +22,8 @@
     "export:abi": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/export-abi.ts",
     "test:shared": "npm test -w shared",
     "app:dev": "npm run dev -w app",
-    "app:build": "npm run build -w app"
+    "app:build": "npm run build -w app",
+    "e2e:tenant": "node scripts/e2e/tenant-flow.mjs"
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.6.1",

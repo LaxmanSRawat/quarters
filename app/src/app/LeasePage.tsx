@@ -22,13 +22,14 @@ import {
 } from "@quarters/shared";
 import { useWallet } from "./wallet.tsx";
 import { NETWORK } from "./config.ts";
-import { factoryAt, lensAt, leaseAt, loadRecord, rolesOf, type RecordItem, type Role } from "./chain.ts";
+import { factoryAt, lensAt, leaseAt, loadRecord, loadDeductions, loadSwaps, rolesOf, type RecordItem, type Role } from "./chain.ts";
 import { explainError } from "./revert.ts";
 import { snapshot, STAGES, type Base, type Stage, type Terms, type Tenant, type View } from "./snapshot.ts";
 import { prefillCreate } from "./CreateLease.tsx";
+import { PayShare, WalkAway, HandOn, SwapControls, CompleteSwap, DisputeLine, Redeem, ReleaseDispute } from "./TenantActions.tsx";
 import usdcAbi from "@quarters/shared/abi/MockUSDC.json";
 import { storedLeaseFile, sampleLeaseFile, saveLeaseFile, downloadLeaseFile, placeName } from "./lease-store.ts";
-import { fmtDate, fmtDay, relative, daysLeft } from "./format.ts";
+import { fmtDate, fmtDay, relative, daysLeft, nowSec, setChainClock } from "./format.ts";
 
 interface Known {
   file: LeaseFile;
@@ -71,11 +72,21 @@ export function LeasePage({ address }: { address: string }) {
       if (!trusted) return live && setBase({ trusted, tenants: [], disputes: [] });
       const lens = lensAt(w.reader);
       const [terms, ten, disp] = await Promise.all([lens.termsFor(address, ZeroAddress), lens.getTenants(address), lens.getDisputes(address)]);
+      const block = await w.reader.getBlock("latest");
+      if (block) setChainClock(block.timestamp);
+      const addresses = [...ten[0]] as string[];
+      const lifecycle = Number(terms.state);
+      const [deductions, swaps] = await Promise.all([
+        lifecycle >= 2 ? loadDeductions(w.reader, address, addresses.length).catch(() => []) : [],
+        lifecycle === 1 ? loadSwaps(w.reader, address, addresses) : [],
+      ]);
       if (!live) return;
       setBase({
         trusted,
         terms: terms.toObject(),
-        tenants: [...ten[0]].map((a: string, i: number) => ({ address: a, share: ten[1][i], paid: ten[2][i] })),
+        deductions,
+        swaps,
+        tenants: addresses.map((a: string, i: number) => ({ address: a, share: ten[1][i], paid: ten[2][i] })),
         disputes: [...disp].map((d, i: number) => ({
           id: i,
           tenant: d.tenant,
@@ -85,6 +96,7 @@ export function LeasePage({ address }: { address: string }) {
           status: Number(d.status),
           amount: d.amount,
           toTenant: d.toTenant,
+          line: Number(d.line),
         })),
       });
       loadRecord(w.reader, address, terms.leaseId)
@@ -123,6 +135,7 @@ export function LeasePage({ address }: { address: string }) {
 
   // Whose view: the connected wallet if it is on the lease, else what the visitor picked.
   const myRoles = base?.terms ? rolesOf({ landlord: base.terms.landlord, arbitrator: base.terms.arbitrator, isTenant: base.tenants.some((t) => sameAddress(t.address, w.address ?? "")) }, w.address) : [];
+  if (w.address && base?.swaps?.some((sw) => sameAddress(sw.incoming, w.address!))) myRoles.push("incoming");
   const perspective = viewAs ?? (myRoles.length ? w.address : null);
   useEffect(() => {
     if (!base?.terms || !perspective) return setView(null);
@@ -169,6 +182,8 @@ export function LeasePage({ address }: { address: string }) {
   const created = Array.isArray(shown.record) ? shown.record.find((r) => r.name === "LeaseCreated") : undefined;
   const started = Array.isArray(shown.record) ? shown.record.find((r) => r.name === "LeaseActivated") : undefined;
   const paidCount = shown.base.tenants.filter((x) => x.paid).length;
+  // the shares paid in, not fundedAmount, which also counts amounts held for the mediator
+  const paidTotal = shown.base.tenants.reduce((sum, x) => (x.paid ? sum + x.share : sum), 0n);
 
   const role: Role | null = !perspective
     ? null
@@ -178,13 +193,16 @@ export function LeasePage({ address }: { address: string }) {
         ? "mediator"
         : shown.base.tenants.some((x) => sameAddress(x.address, perspective))
           ? "roommate"
-          : null;
+          : shown.base.swaps?.some((sw) => sameAddress(sw.incoming, perspective))
+            ? "incoming"
+            : null;
   const viewingOther = !!perspective && !(w.address && sameAddress(perspective, w.address));
 
   const parties: { address: string; label: string }[] = [
     ...shown.base.tenants.map((x, i) => ({ address: x.address, label: `${nameOf(x.address, `Roommate ${i + 1}`)} (roommate)` })),
     { address: t.landlord, label: `${nameOf(t.landlord, "Landlord")} (landlord)` },
     { address: t.arbitrator, label: `${nameOf(t.arbitrator, "Mediator")} (mediator)` },
+    ...(shown.base.swaps ?? []).map((sw) => ({ address: sw.incoming, label: `${nameOf(sw.incoming, "New roommate")} (taking over a spot)` })),
   ];
 
   const openFile = async (fileList: FileList | null) => {
@@ -295,7 +313,7 @@ export function LeasePage({ address }: { address: string }) {
           <section className="q-card" aria-labelledby="deposit-h">
             <div className="q-card__head">
               <h2 id="deposit-h" className="q-h3">The deposit, share by share</h2>
-              <p className="q-muted">{formatUsd(t.fundedAmount)} of {formatUsd(t.depositTotal)} paid · {paidCount} of {shown.base.tenants.length} roommates</p>
+              <p className="q-muted">{formatUsd(paidTotal)} of {formatUsd(t.depositTotal)} paid · {paidCount} of {shown.base.tenants.length} roommates</p>
             </div>
             <div className="q-sharebar q-sharebar--lg" aria-hidden="true">
               {shown.base.tenants.map((x) => (
@@ -454,9 +472,35 @@ function RoleView(props: {
 
   if (!role) return null;
 
+  if (role === "incoming") {
+    const swap = base.swaps?.find((sw) => props.perspective && sameAddress(sw.incoming, props.perspective));
+    if (!swap) return null;
+    return (
+      <section className="q-card q-role">
+        {banner}
+        <p className="q-eyebrow">New roommate view</p>
+        <p className="q-h3">You're taking over {props.nameOf(swap.departing, "a roommate")}'s spot for {formatUsd(swap.price)}</p>
+        <p>
+          You pay the price and receive the share of the deposit, clean of any earlier claims. {formatUsd(swap.claimsTotal)} of it goes to the
+          landlord for damage claimed at the hand-over, and the rest to {props.nameOf(swap.departing, "the roommate leaving")}.
+        </p>
+        {props.canAct ? (
+          <>
+            <TestFunds need={swap.price} onChanged={props.onChanged} />
+            <CompleteSwap address={props.address} swap={swap} onChanged={props.onChanged} />
+          </>
+        ) : (
+          <p className="q-muted q-small">Only {props.who}'s wallet can pay.</p>
+        )}
+      </section>
+    );
+  }
+
   if (role === "roommate" && terms) {
     const share = terms.myShare as bigint;
     const state = Number(t.state);
+    const open = nowSec() < Number(t.fundingDeadline);
+    const mySwap = base.swaps?.find((sw) => props.perspective && sameAddress(sw.departing, props.perspective));
     return (
       <section className="q-card q-role q-role--roommate">
         {banner}
@@ -473,20 +517,52 @@ function RoleView(props: {
               The mediator on this lease is <b>{props.nameOf(t.arbitrator, shortAddress(t.arbitrator))}</b>. Paying your share means
               you accept them to decide any disputed charge.
             </p>
-            <button className="q-btn q-btn--primary" disabled>Pay {formatUsd(share)}</button>
-            <p className="q-muted q-small">Paying from Quarters arrives in the next build. The share is paid in test USDC on {NETWORK.label}.</p>
-            {props.canAct && <TestFunds need={share} onChanged={props.onChanged} />}
+            {props.canAct && open ? (
+              <>
+                <TestFunds need={share} onChanged={props.onChanged} />
+                <PayShare address={props.address} share={share} onChanged={props.onChanged} />
+              </>
+            ) : (
+              <p className="q-muted q-small">{open ? `Only ${props.who}'s wallet can pay this share, in test USDC on ${NETWORK.label}.` : "The payment deadline has passed."}</p>
+            )}
+            {props.canAct && open && <WalkAway address={props.address} paid={false} share={share} onChanged={props.onChanged} />}
           </div>
         )}
-        {state === 0 && terms.myPaid && <p className="q-next"><b>Paid.</b> Waiting for the other roommates before {fmtDate(t.fundingDeadline)}.</p>}
-        {state === 1 && terms.mySwap && Number(terms.mySwap.status) > 0 ? (
-          <SwapPanel swap={terms.mySwap} nameOf={props.nameOf} side="roommate" />
+        {state === 0 && terms.myPaid && (
+          <div className="q-next">
+            <p><b>Paid.</b> Waiting for the other roommates before {fmtDate(t.fundingDeadline)}.</p>
+            {props.canAct && open && <WalkAway address={props.address} paid share={share} onChanged={props.onChanged} />}
+          </div>
+        )}
+        {state === 1 && mySwap ? (
+          <>
+            <SwapPanel swap={mySwap} nameOf={props.nameOf} side="roommate" />
+            {props.canAct && <SwapControls address={props.address} swap={mySwap} onChanged={props.onChanged} />}
+          </>
         ) : (
-          state === 1 && <p className="q-next">The share is held by the lease until move-out on or after {fmtDate(t.leaseEnd)}. To leave early, hand the spot to a new roommate.</p>
+          state === 1 && (
+            <div className="q-next">
+              <p>The share is held by the lease until move-out on or after {fmtDate(t.leaseEnd)}. To leave early, hand the spot to a new roommate.</p>
+              {props.canAct && (
+                <HandOn
+                  address={props.address}
+                  share={share}
+                  others={[...base.tenants.map((x) => x.address), t.landlord, t.arbitrator]}
+                  onChanged={props.onChanged}
+                />
+              )}
+            </div>
+          )
         )}
         {state === 2 && <p className="q-next">Moved out. The landlord can itemize deductions until {fmtDate(t.deductionsCloseAt)}, and any charge can be disputed until {fmtDate(t.disputesCloseAt)}.</p>}
         {state >= 2 && base.deductions && base.deductions.length > 0 && props.perspective && (
-          <Statement base={base} perspective={props.perspective} state={state} />
+          <Statement base={base} perspective={props.perspective} state={state} canAct={props.canAct} address={props.address} onChanged={props.onChanged} />
+        )}
+        {state === 2 && props.canAct && nowSec() >= Number(t.deductionsCloseAt) && props.tokens > 0n && (
+          <div className="q-next">
+            <p>Deductions are closed. Take back what is left of your share; any part you disputed stays with the mediator.</p>
+            <Redeem address={props.address} amount={terms.myRedeemable} onChanged={props.onChanged} />
+          </div>
         )}
         {state === 3 && (
           <p className="q-next">
@@ -553,9 +629,13 @@ function RoleView(props: {
               <li key={d.id}>
                 <span>{d.kind === 0 ? "Deduction" : "Damage claim at hand-over"} · {props.nameOf(d.tenant)}</span>
                 <b>{formatUsd(d.amount)}</b>
-                <span className={d.status === 0 ? "q-chip q-chip--soon" : "q-chip q-chip--ok"}>
-                  {d.status === 0 ? `Decide by ${fmtDate(d.openedAt + Number(t.arbitrationWindow))}` : d.status === 1 ? "Split" : "Returned to the roommate"}
-                </span>
+                {d.status === 0 && nowSec() >= d.openedAt + Number(t.arbitrationWindow) && props.canAct ? (
+                  <ReleaseDispute address={props.address} dispute={d} who={props.nameOf(d.tenant)} onChanged={props.onChanged} />
+                ) : (
+                  <span className={d.status === 0 ? "q-chip q-chip--soon" : "q-chip q-chip--ok"}>
+                    {d.status === 0 ? `Decide by ${fmtDate(d.openedAt + Number(t.arbitrationWindow))}` : d.status === 1 ? "Split" : "Returned to the roommate"}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -730,8 +810,9 @@ function VisitorNote(props: {
 /** One open hand-over, from the departing roommate's side or the landlord's. */
 function SwapPanel({ swap, nameOf, side }: { swap: { departing?: string; incoming: string; status: number | bigint; price: bigint; claimsTotal: bigint; claimsCloseAt: number | bigint }; nameOf: (a: string, f?: string) => string; side: "roommate" | "landlord" }) {
   const incoming = nameOf(swap.incoming, "the new roommate");
+  const Incoming = incoming.charAt(0).toUpperCase() + incoming.slice(1);
   const approved = Number(swap.status) === 2;
-  const open = Number(swap.claimsCloseAt) > Date.now() / 1000;
+  const open = Number(swap.claimsCloseAt) > nowSec();
   return (
     <div className="q-next q-swap">
       <p className="q-swap__title">
@@ -741,10 +822,10 @@ function SwapPanel({ swap, nameOf, side }: { swap: { departing?: string; incomin
         <li className="is-done">Asked for {formatUsd(swap.price)}</li>
         <li className={approved ? "is-done" : "is-now"}>{approved ? "Landlord approved" : "Waiting for the landlord"}</li>
         <li className={approved ? "is-now" : ""}>Damage claims {approved ? `close ${fmtDate(swap.claimsCloseAt)}` : "for 3 days"}</li>
-        <li>{incoming} pays and moves in</li>
+        <li>{Incoming} pays and moves in</li>
       </ol>
       <dl className="q-swap__nums">
-        <div><dt>{incoming} pays</dt><dd>{formatUsd(swap.price)}</dd></div>
+        <div><dt>{Incoming} pays</dt><dd>{formatUsd(swap.price)}</dd></div>
         <div><dt>Claimed for damage</dt><dd>{formatUsd(swap.claimsTotal)}</dd></div>
         <div><dt>{side === "roommate" ? "Comes to you" : "Goes to the roommate"}</dt><dd>{formatUsd(swap.price - swap.claimsTotal)}</dd></div>
       </dl>
@@ -755,14 +836,15 @@ function SwapPanel({ swap, nameOf, side }: { swap: { departing?: string; incomin
 }
 
 /** The roommate's itemized statement: each deduction, their part of it, and its dispute. */
-function Statement({ base, perspective, state }: { base: Base; perspective: string; state: number }) {
+function Statement({ base, perspective, state, canAct, address, onChanged }: { base: Base; perspective: string; state: number; canAct: boolean; address: string; onChanged(): void }) {
+  const windowOpen = nowSec() < Number(base.terms?.disputesCloseAt ?? 0);
   const slot = base.tenants.findIndex((x) => sameAddress(x.address, perspective));
   if (slot < 0) return null;
   const share = base.tenants[slot].share;
   let total = 0n;
   const rows = base.deductions!.map((d) => {
     const part = d.parts[slot] ?? 0n;
-    const dispute = base.disputes.find((x) => x.kind === 0 && sameAddress(x.tenant, perspective));
+    const dispute = base.disputes.find((x) => x.kind === 0 && (x.line ?? 0) === d.id && sameAddress(x.tenant, perspective));
     const charged = dispute && dispute.status !== 0 ? part - dispute.toTenant : part;
     total += charged;
     return { d, part, dispute };
@@ -777,12 +859,18 @@ function Statement({ base, perspective, state }: { base: Base; perspective: stri
               <td>{d.description}<span className="q-muted q-small"> · {formatUsd(d.amount)} in all</span></td>
               <td className="num">{formatUsd(part)}</td>
               <td className="num">
-                {dispute ? (
+                {dispute && dispute.status === 0 && canAct && nowSec() >= dispute.openedAt + Number(base.terms?.arbitrationWindow ?? 0) ? (
+                  <ReleaseDispute address={address} dispute={dispute} who="you" onChanged={onChanged} />
+                ) : dispute ? (
                   <span className={dispute.status === 0 ? "q-chip q-chip--soon" : "q-chip q-chip--ok"}>
                     {dispute.status === 0 ? "Disputed" : dispute.status === 1 ? `Split, ${formatUsd(dispute.toTenant)} back` : "Returned"}
                   </span>
-                ) : state === 2 ? (
-                  <button className="q-btn q-btn--small" disabled title="Disputing from Quarters arrives in the next build">Dispute</button>
+                ) : state === 2 && part > 0n && windowOpen ? (
+                  canAct ? (
+                    <DisputeLine address={address} line={d.id} part={part} onChanged={onChanged} />
+                  ) : (
+                    <button className="q-btn q-btn--small" disabled title="Only this roommate's wallet can dispute">Dispute</button>
+                  )
                 ) : (
                   <span className="q-chip">Charged</span>
                 )}
@@ -854,7 +942,7 @@ function LeaseActions(props: { address: string; terms: Terms; tenants: Tenant[];
   const me = w.address;
   const isLandlord = !!me && sameAddress(me, t.landlord);
   const mine = me ? props.tenants.find((x) => sameAddress(x.address, me)) : undefined;
-  const expired = lifecycle === 0 && Date.now() / 1000 >= Number(t.fundingDeadline);
+  const expired = lifecycle === 0 && nowSec() >= Number(t.fundingDeadline);
   const calledOff = lifecycle === 4;
   const connected = w.status === "connected" && !w.wrongNetwork;
 

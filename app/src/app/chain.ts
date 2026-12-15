@@ -13,7 +13,7 @@ export const factoryAt = (runner: ContractRunner) => new Contract(NETWORK.deploy
 export const lensAt = (runner: ContractRunner) => new Contract(NETWORK.deployment.contracts.LeaseLens, lensAbi, runner);
 export const leaseAt = (address: string, runner: ContractRunner) => new Contract(address, escrowAbi, runner);
 
-export type Role = "landlord" | "roommate" | "mediator";
+export type Role = "landlord" | "roommate" | "mediator" | "incoming";
 
 export interface LeaseSummary {
   address: string;
@@ -108,4 +108,40 @@ export async function loadRecord(reader: Provider, address: string, leaseId: big
       args: Object.fromEntries(l.fragment.inputs.map((input, i) => [input.name, l.args[i]])),
     }))
     .sort((a, b) => a.block - b.block);
+}
+
+/** Every move-out deduction with its text (DeductionFiled) and each slot's part (DeductionCharged). */
+export async function loadDeductions(reader: Provider, address: string, slots: number) {
+  const from = NETWORK.deployment.deployBlock ?? 0;
+  const lease = leaseAt(address, reader);
+  const [filed, charged] = await Promise.all([
+    lease.queryFilter(lease.filters.DeductionFiled(), from),
+    lease.queryFilter(lease.filters.DeductionCharged(), from),
+  ]);
+  return (filed as EventLog[])
+    .map((f) => {
+      const id = Number(f.args.id);
+      const parts: bigint[] = Array.from({ length: slots }, () => 0n);
+      for (const c of charged as EventLog[]) if (Number(c.args.id) === id) parts[Number(c.args.slot)] = c.args.amount;
+      return { id, description: String(f.args.description), amount: f.args.amount as bigint, parts };
+    })
+    .sort((a, b) => a.id - b.id);
+}
+
+/** The open swap on each slot (status 0 = none). */
+export async function loadSwaps(reader: Provider, address: string, tenants: string[]) {
+  const lease = leaseAt(address, reader);
+  const raw = await Promise.all(tenants.map((_, i) => lease.swapOf(i)));
+  return raw
+    .map((s, slot) => ({
+      slot,
+      departing: tenants[slot],
+      incoming: String(s.incoming),
+      status: Number(s.status),
+      price: s.price as bigint,
+      claimsTotal: s.claimsTotal as bigint,
+      claimsCloseAt: Number(s.claimsCloseAt),
+      disputed: s.disputed as bigint,
+    }))
+    .filter((s) => s.status > 0);
 }

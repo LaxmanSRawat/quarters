@@ -2,6 +2,17 @@
 
 const DAY = 86_400;
 
+// The chain's clock, not the browser's: deadlines are judged by block time. The lease page
+// sets the offset from the latest block when it loads; on a public network it is about 0,
+// on a local chain moved forward with evm_increaseTime it can be days.
+let offset = 0;
+export function setChainClock(blockTimestamp: number) {
+  offset = blockTimestamp - Date.now() / 1000;
+}
+export function nowSec(): number {
+  return Date.now() / 1000 + offset;
+}
+
 export function fmtDate(unix: number | bigint): string {
   const n = Number(unix);
   if (!n) return "Not set";
@@ -15,7 +26,7 @@ export function fmtDay(iso: string): string {
 }
 
 /** "in 13 days", "tomorrow", "today", "3 days ago". */
-export function relative(unix: number | bigint, now = Date.now() / 1000): string {
+export function relative(unix: number | bigint, now = nowSec()): string {
   const days = Math.round((Number(unix) - now) / DAY);
   if (days === 0) return "today";
   if (days === 1) return "tomorrow";
@@ -23,7 +34,7 @@ export function relative(unix: number | bigint, now = Date.now() / 1000): string
   return days > 0 ? `in ${days} days` : `${-days} days ago`;
 }
 
-export function daysLeft(unix: number | bigint, now = Date.now() / 1000): number {
+export function daysLeft(unix: number | bigint, now = nowSec()): number {
   return Math.ceil((Number(unix) - now) / DAY);
 }
 

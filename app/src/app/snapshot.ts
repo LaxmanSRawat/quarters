@@ -23,6 +23,7 @@ export interface Dispute {
   status: number;
   amount: bigint;
   toTenant: bigint;
+  line?: number; // the deduction line, for a deduction dispute
 }
 
 /** An open roommate swap: the departing roommate hands their slot to `incoming`. */
@@ -34,6 +35,7 @@ export interface Swap {
   price: bigint;
   claimsTotal: bigint;
   claimsCloseAt: number;
+  disputed?: bigint;
 }
 
 /** One itemized move-out deduction and each slot's part of it. */
@@ -126,7 +128,7 @@ export function snapshot(
     });
     const tenant = live.base.tenants[last].address;
     deductions = [{ id: 0, description: "Kitchen, replace cracked drawer front", amount: DEDUCTION, parts }];
-    disputes = [{ id: 0, tenant, openedAt: E + 5 * DAY, slot: last, kind: 0, status: level === 2 ? 0 : 1, amount: disputed, toTenant: level === 2 ? 0n : half }];
+    disputes = [{ id: 0, tenant, openedAt: E + 5 * DAY, slot: last, kind: 0, status: level === 2 ? 0 : 1, amount: disputed, toTenant: level === 2 ? 0n : half, line: 0 }];
     record.push(
       item("LeaseVacated", E, {}),
       item("DeductionFiled", E + 3 * DAY, { description: "Kitchen, replace cracked drawer front", amount: DEDUCTION }),
