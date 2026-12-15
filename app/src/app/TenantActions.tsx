@@ -11,6 +11,8 @@ import { leaseAt } from "./chain.ts";
 import { explainError } from "./revert.ts";
 import { fmtDate, nowSec } from "./format.ts";
 import type { Swap, Dispute } from "./snapshot.ts";
+import { EvidencePicker, toFiles, type Picked } from "./Evidence.tsx";
+import { saveEvidence } from "./locker.ts";
 
 type Step = (signer: Awaited<ReturnType<ReturnType<typeof useWallet>["signer"]>>) => Promise<ContractTransactionResponse | null>;
 
@@ -169,7 +171,9 @@ export function HandOn(props: { address: string; share: bigint; others: string[]
 
 /** The departing roommate's controls on an open hand-over: dispute the claims, or cancel. */
 export function SwapControls({ address, swap, onChanged }: { address: string; swap: Swap; onChanged(): void }) {
+  const w = useWallet();
   const { busy, error, run } = useSend(onChanged);
+  const [picked, setPicked] = useState<Picked[]>([]);
   const [disputing, setDisputing] = useState(false);
   const [amount, setAmount] = useState(formatUsd(swap.claimsTotal).slice(1).replace(/,/g, ""));
   const [reason, setReason] = useState("");
@@ -187,7 +191,17 @@ export function SwapControls({ address, swap, onChanged }: { address: string; sw
     if (value === 0n || value > swap.claimsTotal) return setProblem(`Dispute between $0.01 and the ${formatUsd(swap.claimsTotal)} claimed.`);
     if (!reason.trim()) return setProblem("Say why you disagree. The mediator reads it.");
     setProblem(null);
-    void run([["Disputing the claim. Confirm in your wallet…", (s) => leaseAt(address, s).disputeSwapClaims(swap.slot, value, reason.trim(), ZeroHash, "")]]).then((ok) => ok && setDisputing(false));
+    let hash: string = ZeroHash;
+    let uri = "";
+    void run([
+      ...(picked.length
+        ? [["Saving your photos as evidence…", async () => {
+            ({ hash, uri } = await saveEvidence(w, address, "dispute", toFiles(picked)));
+            return null;
+          }] as [string, Step]]
+        : []),
+      ["Disputing the claim. Confirm in your wallet…", (s) => leaseAt(address, s).disputeSwapClaims(swap.slot, value, reason.trim(), hash, uri)],
+    ]).then((ok) => ok && setDisputing(false));
   };
   return (
     <div className="q-act">
@@ -204,6 +218,7 @@ export function SwapControls({ address, swap, onChanged }: { address: string; sw
             <span className="q-field__label">Why you disagree</span>
             <textarea className="q-textarea" value={reason} onChange={(e) => setReason(e.target.value)} rows={3} />
           </label>
+          <EvidencePicker value={picked} onChange={setPicked} label="Photos (optional)" />
           {problem && <p className="q-err" role="alert">{problem}</p>}
           <div className="q-next--row">
             <button className="q-btn q-btn--primary" type="submit" disabled={!!busy}>Dispute {amount ? `$${amount}` : "the claim"}</button>
@@ -251,7 +266,9 @@ export function CompleteSwap({ address, swap, onChanged }: { address: string; sw
 
 /** Dispute your own part of one deduction line. */
 export function DisputeLine({ address, line, part, onChanged }: { address: string; line: number; part: bigint; onChanged(): void }) {
+  const w = useWallet();
   const { busy, error, run } = useSend(onChanged);
+  const [picked, setPicked] = useState<Picked[]>([]);
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   if (!open) return <button className="q-btn q-btn--small" onClick={() => setOpen(true)}>Dispute</button>;
@@ -261,13 +278,24 @@ export function DisputeLine({ address, line, part, onChanged }: { address: strin
       onSubmit={(e) => {
         e.preventDefault();
         if (!reason.trim()) return;
-        void run([[`Disputing your ${formatUsd(part)}. Confirm in your wallet…`, (s) => leaseAt(address, s).disputeDeduction(line, reason.trim(), ZeroHash, "")]]);
+        let hash: string = ZeroHash;
+        let uri = "";
+        void run([
+          ...(picked.length
+            ? [["Saving your photos as evidence…", async () => {
+                ({ hash, uri } = await saveEvidence(w, address, "dispute", toFiles(picked)));
+                return null;
+              }] as [string, Step]]
+            : []),
+          [`Disputing your ${formatUsd(part)}. Confirm in your wallet…`, (s) => leaseAt(address, s).disputeDeduction(line, reason.trim(), hash, uri)],
+        ]);
       }}
     >
       <label className="q-field">
         <span className="q-field__label">Why you disagree with your {formatUsd(part)}</span>
         <textarea className="q-textarea" value={reason} onChange={(e) => setReason(e.target.value)} rows={2} required />
       </label>
+      <EvidencePicker value={picked} onChange={setPicked} label="Photos (optional)" />
       <div className="q-next--row">
         <button className="q-btn q-btn--small q-btn--primary" type="submit" disabled={!!busy || !reason.trim()}>Send the dispute</button>
         <button className="q-btn q-btn--small" type="button" onClick={() => setOpen(false)}>Not now</button>

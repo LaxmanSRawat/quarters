@@ -16,10 +16,17 @@ const b = await browser("landlord");
 /** Open a lease as someone: a fresh browser, then the locker sign-in if the page asks for it. */
 async function open(lease, account) {
   await b.as(as(lease, account));
-  await sleep(1500);
-  if ((await b.text()).includes("Sign in to see the lease details")) {
-    await b.click("Sign in to see the lease details");
-    await sleep(2500);
+  // wait for the page to settle: either the locker asks for a sign-in, or the lease file is already loaded
+  const end = Date.now() + 15000;
+  while (Date.now() < end) {
+    const t = await b.text();
+    if (t.includes("Sign in to see the lease details")) {
+      await b.click("Sign in to see the lease details");
+      await b.waitText("The lease file from the locker matches the lease");
+      return;
+    }
+    if (t.includes("matches the lease") || t.includes("isn't on the lease")) return;
+    await sleep(300);
   }
 }
 
@@ -120,11 +127,13 @@ await runSteps("landlord", async (step) => {
     await b.waitText("Deduction: Kitchen, replace cracked drawer front", 40000);
     await b.shot("04-deduction");
   });
-  await step("roommate 1 disputes their $45", async () => {
+  await step("roommate 1 disputes their $45, with a photo", async () => {
     await open(lease, T1);
     await b.waitText("Coming back to you");
     await b.click("Dispute");
     await b.fill(".q-actform--inline textarea", "The drawer was cracked at move-in; see the kitchen photos.");
+    await b.setFiles(".q-actform--inline .q-picker input[type=file]", [fakeJpeg(photos, "mine.jpg", 2)]);
+    await b.waitText("room/1.jpg");
     await b.click("Send the dispute");
     await b.waitText("Disputed", 30000);
   });
@@ -147,6 +156,20 @@ await runSteps("landlord", async (step) => {
     await b.waitText("Collect $45.00");
     await b.click("Collect $45.00");
     await b.waitText("The landlord collected the deductions", 30000);
+  });
+  await step("roommate 1 checks every piece of evidence against the chain", async () => {
+    await open(lease, T1);
+    await b.waitText("Evidence on this lease");
+    const count = await b.evaluate(`document.querySelectorAll(".q-evidence > li").length`);
+    if (count !== 4) throw new Error(`expected 4 evidence items (move-in, claim, deduction, dispute), found ${count}`);
+    for (let i = 0; i < count; i++) {
+      await b.evaluate(`[...document.querySelectorAll(".q-evidence > li")][${i}].querySelector("button").click()`);
+    }
+    const end = Date.now() + 30000;
+    let ok = 0;
+    while (Date.now() < end && (ok = await b.evaluate(`document.querySelectorAll(".q-evidence .q-ok-line").length`)) < count) await sleep(400);
+    if (ok !== count) throw new Error(`only ${ok} of ${count} items checked out:\n${await b.evaluate(`[...document.querySelectorAll(".q-evidence > li")].map((li) => li.innerText.replace(/\\n+/g, " | ")).join("\\n")`)}`);
+    await b.shot("06-evidence-checked");
   });
   await step("the factory owner pauses and reopens new leases", async () => {
     await b.as(`${APP}/app/?dev-account=${accounts.indexOf(OWNER)}`);

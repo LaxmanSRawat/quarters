@@ -28,7 +28,7 @@ import { snapshot, STAGES, type Base, type Stage, type Terms, type Tenant, type 
 import { prefillCreate } from "./CreateLease.tsx";
 import { PayShare, WalkAway, HandOn, SwapControls, CompleteSwap, DisputeLine, Redeem, ReleaseDispute } from "./TenantActions.tsx";
 import { LandlordActions, MediatorActions } from "./LandlordActions.tsx";
-import { PhotoGrid, leaseFileFromLocker, photoPaths } from "./Evidence.tsx";
+import { PhotoGrid, leaseFileFromLocker, photoPaths, EvidenceList } from "./Evidence.tsx";
 import { lockerOn, cachedToken, signIn } from "./locker.ts";
 import type { Manifest } from "@quarters/shared";
 import usdcAbi from "@quarters/shared/abi/MockUSDC.json";
@@ -409,6 +409,10 @@ export function LeasePage({ address }: { address: string }) {
               </tbody>
             </table>
           </section>
+
+          {Array.isArray(shown.record) && stage === "live" && (
+            <EvidenceList lease={address} record={shown.record} moveInHash={recorded ?? ""} token={lockerToken} nameOf={nameOf} lockerOn={lockerOn} />
+          )}
 
           <section className="q-card" aria-labelledby="record-h">
             <div className="q-card__head">

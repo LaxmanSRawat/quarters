@@ -28,7 +28,7 @@ async function call<T>(path: string, init: RequestInit & { token?: string | null
   if (init.token) headers.set("authorization", `Bearer ${init.token}`);
   let res: Response;
   try {
-    res = await fetch(`${LOCKER_URL}${path}`, { ...init, headers });
+    res = await fetch(`${LOCKER_URL}${path}`, { ...init, headers, cache: "no-store" });
   } catch {
     throw Object.assign(new Error("The evidence locker can't be reached right now."), { unreachable: true });
   }

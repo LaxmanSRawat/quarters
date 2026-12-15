@@ -287,7 +287,8 @@ async function getObject(env: Env, key: string, fallbackType: string): Promise<R
   return new Response(object.body, {
     headers: {
       "content-type": object.httpMetadata?.contentType ?? fallbackType,
-      "cache-control": "private, max-age=300",
+      // never cached: a shared browser would otherwise hand one person's files to the next
+      "cache-control": "no-store",
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
     },

@@ -159,6 +159,8 @@ test("a move-in bundle before its lease exists stays private, files must match, 
   assert.deepEqual([bundle.hash, bundle.complete], [hash, true]);
   const file = await call("GET", `/leases/${predicted}/bundles/${hash}/files/kitchen/1.jpg`, { token: tt });
   assert.deepEqual(file.body, jpeg(1));
+  const raw = await fetch(`${LOCKER}/leases/${predicted}/bundles/${hash}/files/kitchen/1.jpg`, { headers: { authorization: `Bearer ${tt}`, origin: ORIGIN } });
+  assert.equal(raw.headers.get("cache-control"), "no-store", "a browser must never cache one person's evidence for the next");
   assert.equal((await call("GET", `/leases/${predicted}/bundles/${hash}/files/kitchen/1.jpg`, { token: st })).status, 403);
   assert.equal((await call("GET", `/leases/${predicted}/bundles/${hash}/files/kitchen/1.jpg`)).status, 401);
 

@@ -204,13 +204,18 @@ The dashboard (T1–T5) is usable on its own, and so is the locker (T6–T7), so
   - Note for T5: the contract requires evidence (a non-zero hash) on a landlord's hand-over claim, so the claim form needs the evidence picker.
 - [x] **T5 Landlord, arbitrator and admin actions.** Create a lease, move-in report, cancel, fill a slot, the swap decisions and claims, vacate, deductions with the split preview, close, collect, the arbitrator's queue and split, and pause.
 - [x] **T6 Locker server (US-27).** Wallet sign-in, role checks against the chain, the bundles API, disk storage, limits, and tests against a local chain.
-- [~] **T7 Locker in the app (US-27, US-28).** Upload by room and angle with the hash computed in the browser, "use as evidence" in the T4 and T5 forms, and the verify view on the lease page.
+- [x] **T7 Locker in the app (US-27, US-28).** Upload by room and angle with the hash computed in the browser, "use as evidence" in the T4 and T5 forms, and the verify view on the lease page.
   - Done 2026-12-15 with T5 and T6:
     - **Sign-in and the lease file:** wallet sign-in to the locker; the lease file uploads at creation, and parties read it, and the move-in photos, from the locker.
     - **Move-in photos:** the landlord records them before the lease link goes out; each roommate ticks that they match before Pay opens, and the app refuses to pay if the set changed after the review.
     - **Evidence on claims and deductions:** photos picked room by room become a bundle whose hash the claim or deduction records.
     - **Tested:** `npm run locker:test` (3 tests) and `npm run e2e:landlord` (12 steps). The landlord steps: create, move-in photos, both roommates sign in, agree and pay, a hand-over with an approved claim and photo, move-out, a deduction with a split preview and photo, a dispute, the mediator's split, closing and collecting. Then the factory owner pauses and reopens new leases.
-  - Still to do: photos with a roommate's dispute (disputes record no evidence yet), the verify view that re-hashes any evidence item against its on-chain hash, and HEIC conversion.
+  - Finished 2026-12-15:
+    - **Dispute photos:** roommates can attach photos to a dispute.
+    - **"Evidence on this lease" (US-28):** a card that lists the move-in set, every claim, deduction and dispute with its fingerprint, and checks each by downloading the files and re-hashing them in the browser.
+    - **HEIC:** not converted; the photo picker asks for JPEG ("Most Compatible" in the iPhone camera settings). This settles open question 4.
+    - **Tested:** `npm run e2e:landlord` now runs 13 steps, ending with all four evidence items checked.
+  - Found and fixed: the locker let browsers cache files for 5 minutes, so on a shared computer one person's lease file could be shown to the next person without a sign-in. Files are now `no-store`, the app never caches locker responses, and the locker test checks the header.
   - T5 as built: move-in photos and report, fill an open slot, approve or turn down a hand-over, claims with evidence, close claims, mark moved out, deductions with the split preview and evidence, close deductions, collect, the mediator's decision form, and the factory owner's pause.
   - Found by the tests and fixed: the locker cached "not a lease yet" for a minute, which marked photos uploaded right after creation as pending; it no longer caches that answer, and uploads read roles fresh.
 - [ ] **T8 AI damage report (US-29).** The report endpoint, per-room requests to `claude-sonnet-5-5` with structured outputs, resizing, quotas and the spending cap, the report bundle, and the review screen with the draft-deduction and draft-dispute buttons. Tests use a recorded response. A short manual eval on 2–3 rooms with staged damage, with your approval and an agreed budget.
