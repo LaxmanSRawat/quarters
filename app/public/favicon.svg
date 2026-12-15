@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Quarters">
+  <path d="M32 6h12a14 14 0 0 1 14 14v12H32z" fill="#74AE2E"/>
+  <rect x="6" y="6" width="52" height="52" rx="14" fill="none" stroke="#1B1B1B" stroke-width="5"/>
+  <path d="M32 6v52M6 32h52" stroke="#1B1B1B" stroke-width="5"/>
+</svg>

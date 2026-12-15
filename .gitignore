@@ -22,3 +22,4 @@ app/dist/
 .taste-skill/build*.json
 .taste-skill/unarmed.json
 .taste-skill/gate-hook-missing.txt
+*.tsbuildinfo

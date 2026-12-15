@@ -1,0 +1,17 @@
+[
+  {
+    "check": "section-gaps",
+    "target": "section#problem / section#how",
+    "reason": "Phone only: the user asked for complete-sentence copy (2026-12-14), so this section takes two phone screens with 1,186px of content; the space under it varies with that copy, and every section still fits its screens."
+  },
+  {
+    "check": "container-edges",
+    "target": "nav.q-rail",
+    "reason": "The client asked for a fixed side rail with a dot per section and a you-are-here dot (2026-12-14). It is a fixed overlay outside the page flow, shown from 1200px wide in the empty margin, so it cannot sit inside header.nav, main or the footer."
+  },
+  {
+    "check": "container-edges",
+    "target": "a.q-totop",
+    "reason": "The client asked for an up arrow at the bottom left that takes you to the top (2026-12-14). It is a fixed control outside the page flow; on phones it moves into the action bar instead."
+  }
+]

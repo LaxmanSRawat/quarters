@@ -1,0 +1,57 @@
+{
+  "quarters": "lease-file",
+  "version": 1,
+  "manifest": {
+    "version": 1,
+    "chainId": 11155111,
+    "lease": "0x7d420d720dd53b7388fecfa8b7bacd215ff2a609",
+    "kind": "move-in",
+    "uploader": "0x6334034e4366d85aa5a39fde21c63b177c04133c",
+    "createdAt": 1797187897,
+    "files": [
+      {
+        "path": "lease/agreement.pdf",
+        "size": 1330,
+        "type": "application/pdf",
+        "sha256": "0x0b5544b8bd1871f67bf93ac98c9c8b18d7a1f62f1d188cf224804eaaa91d848d"
+      },
+      {
+        "path": "lease/details.json",
+        "size": 569,
+        "type": "application/json",
+        "sha256": "0x61e5e36ddb9520c23edc1fedea78585a255470a2c998a9a0168c0dc1daba720b"
+      }
+    ]
+  },
+  "details": {
+    "version": 1,
+    "property": {
+      "street": "Kent Avenue",
+      "unit": "Apt 5C",
+      "city": "Williamsburg, Brooklyn, NY"
+    },
+    "landlord": {
+      "name": "Dana Okafor",
+      "wallet": "0x6334034e4366d85aa5a39fde21c63b177c04133c"
+    },
+    "tenants": [
+      {
+        "name": "Priya Nair",
+        "wallet": "0x5fa0270f4a7ced15401e9b9b653503375e9b89c0"
+      },
+      {
+        "name": "Jonah Weiss",
+        "wallet": "0xd1de78e7360d7fc17ff82b7f9030eaf5d3fbd0f3"
+      }
+    ],
+    "mediator": {
+      "name": "Ruth Alvarez",
+      "wallet": "0x35beff449630eb182250b2a13a06b3fe58977d5c"
+    },
+    "startDate": "2026-12-28",
+    "agreement": {
+      "url": "/samples/sepolia-lease-0-agreement.pdf",
+      "fileName": "Sample lease agreement.pdf"
+    }
+  }
+}
