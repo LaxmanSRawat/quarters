@@ -1,14 +1,22 @@
-# The Quarters evidence locker (sprint 6 T6). Local: `npm run locker:dev` (writes .dev.vars
-# from shared/deployments/local.json, then `wrangler dev`). Nothing here is deployed until
-# the bucket, KV namespace and secrets are created in the Cloudflare account.
+# The Quarters evidence locker (sprint 6 T6), live at https://quarters-locker.lr3531.workers.dev
+# for Sepolia. Local: `npm run locker:dev` (writes .dev.vars from shared/deployments/local.json,
+# then `wrangler dev`). Deploy: `npx wrangler deploy` from locker/.
 name = "quarters-locker"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
+workers_dev = true
+preview_urls = false
 
+# Sepolia (public values). RPC_URL and TOKEN_SECRET are Worker secrets, set with
+# `wrangler secret put`; locally, .dev.vars overrides all of these for the local chain.
 [vars]
 NETWORK = "sepolia"
 CHAIN_ID = "11155111"
-ALLOWED_ORIGINS = "http://localhost:5173,http://localhost:5174"
+FACTORY = "0x1e580C9f0CeBcEC1FE68c2f52636D2556C986162"
+LENS = "0x962517EB6a20b691E258c7496F8d7c83a2e5bCE7"
+DEPLOY_BLOCK = "12330814"
+SAMPLE_LEASE = "0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609"
+ALLOWED_ORIGINS = "https://quarters.pages.dev,http://localhost:5173,http://localhost:5174"
 
 [[r2_buckets]]
 binding = "FILES"
@@ -16,7 +24,7 @@ bucket_name = "quarters-locker"
 
 [[kv_namespaces]]
 binding = "KV"
-id = "set-when-created"
+id = "c093e66ee18b49e1a677bf1ae9985479"
 
 [triggers]
 crons = ["17 4 * * *"]

@@ -51,6 +51,8 @@ npm run e2e:tenant    # click-through test of the tenant flows on the local chai
 npm run e2e:landlord  # the landlord, mediator and admin flows with the locker (setup in scripts/e2e/landlord-flow.mjs)
 npm run locker:dev    # the evidence locker (Cloudflare Worker, local R2 and KV) on :8787, against the local chain
 npm run locker:test   # the locker's integration test (needs the local chain)
+npm run locker:deploy # deploy the locker Worker to Cloudflare (needs `wrangler login`)
+npm run app:deploy    # build the app for Sepolia against the live locker and deploy it to Cloudflare Pages
 npm run sample:file   # rebuild the sample lease's file and agreement PDF in app/public/samples
 npm run sample:details  # one Sepolia transaction: record that file's fingerprint on lease 0
 ```
@@ -58,6 +60,10 @@ npm run sample:details  # one Sepolia transaction: record that file's fingerprin
 Pages: `/` (homepage), `/start/` (get started, as a roommate or a landlord), `/questions/`, and `/app/` (my leases, `#create` to create a lease, `?lease=0x…` for a lease, `?find=0x…` to find a lease by its lease file's fingerprint).
 
 A lease's street address, names and signed agreement stay off the chain in its lease file (`shared/src/lease-file.ts`), carried in the move-in bundle; the lease records the bundle's hash, so anyone can check a lease file they were sent.
+
+Live on Sepolia (sprint 6):
+- the app: https://quarters.pages.dev
+- the evidence locker: https://quarters-locker.lr3531.workers.dev (`/health`)
 
 Design: `PRODUCT.md`, `DESIGN.md` and `docs/design/`.
 

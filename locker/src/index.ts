@@ -239,6 +239,8 @@ async function putFile(env: Env, request: Request, lease: string, hash: string, 
 async function listBundles(env: Env, request: Request, lease: string): Promise<Response> {
   const who = await signedIn(env, request);
   const access = await canRead(env, lease, who);
+  // Without access, say nothing about whether this lease has evidence (an uploader still sees their own pending bundles).
+  if (!access && !who) throw new HttpError(401, "Sign in with your wallet first.");
   const records = await env.KV.list({ prefix: `b:${lease}:` });
   const stored = new Map<string, number>();
   let cursor: string | undefined;
@@ -260,7 +262,7 @@ async function listBundles(env: Env, request: Request, lease: string): Promise<R
     if (!access && !(record.pending && who === record.uploader)) continue;
     out.push({ hash, ...record, stored: stored.get(hash) ?? 0, complete: (stored.get(hash) ?? 0) === record.files });
   }
-  if (!access && out.length === 0 && records.keys.length > 0) throw new HttpError(who ? 403 : 401, who ? "Only the people on this lease can see its evidence." : "Sign in with your wallet first.");
+  if (!access && out.length === 0) throw new HttpError(403, "Only the people on this lease can see its evidence.");
   return json({ lease, bundles: out.sort((a, b) => a.createdAt - b.createdAt) });
 }
 

@@ -215,7 +215,14 @@ The dashboard (T1–T5) is usable on its own, and so is the locker (T6–T7), so
   - Found by the tests and fixed: the locker cached "not a lease yet" for a minute, which marked photos uploaded right after creation as pending; it no longer caches that answer, and uploads read roles fresh.
 - [ ] **T8 AI damage report (US-29).** The report endpoint, per-room requests to `claude-sonnet-5-5` with structured outputs, resizing, quotas and the spending cap, the report bundle, and the review screen with the draft-deduction and draft-dispute buttons. Tests use a recorded response. A short manual eval on 2–3 rooms with staged damage, with your approval and an agreed budget.
 - [ ] **T9 End-to-end tests and a local demo.** Playwright runs the main flows: create, fund, swap with a disputed claim, move-out with a deduction, dispute, ruling. A seed script loads sample photos into a local locker.
-- [ ] **T10 Hosting.** Once you approve pushing the repo: deploy the front end and the locker server, set the secrets and CORS, point the app at the sprint 5 Sepolia set, and smoke-test with the two MetaMask tenants and the arbitrator.
+- [~] **T10 Hosting.** Once you approve pushing the repo: deploy the front end and the locker server, set the secrets and CORS, point the app at the sprint 5 Sepolia set, and smoke-test with the two MetaMask tenants and the arbitrator.
+  - Done 2026-12-15, on Cloudflare free tiers:
+    - **The app** at https://quarters.pages.dev, with security headers in `app/public/_headers`. Deploy: `npm run app:deploy`.
+    - **The locker** at https://quarters-locker.lr3531.workers.dev: the R2 bucket and KV namespace `quarters-locker`, the daily clean-up, and preview URLs off. Deploy: `npm run locker:deploy`.
+    - **Secrets:** the Worker's `RPC_URL` (the Alchemy Sepolia URL, server-side only) and `TOKEN_SECRET` are Worker secrets.
+    - **No GitHub push needed:** the repo isn't pushed; both deploy from the Mac with Wrangler.
+  - Still to do: smoke-test with the two MetaMask tenants and the mediator on Sepolia, and the Netlify side for the AI report (T8).
+  - Checked live: the pages, the sample lease read from Sepolia, sign-in nonces, CORS for the Pages origin, and a listing refused without sign-in.
 
 ## Test plan
 
