@@ -29,18 +29,17 @@ function rpc(env: Env): JsonRpcProvider {
 
 export const isCurrentParty = (r: Roles) => r.landlord || r.mediator || r.tenant || r.incoming;
 
-export async function rolesFor(env: Env, lease: string, account: string): Promise<Roles> {
+/** Who `account` is on `lease`. `fresh` skips the cache, for decisions that must not be stale. */
+export async function rolesFor(env: Env, lease: string, account: string, fresh = false): Promise<Roles> {
   const key = `${lease}:${account}`;
-  const hit = cache.get(key);
+  const hit = fresh ? undefined : cache.get(key);
   const cacheMs = Number(env.ROLE_CACHE_SECONDS ?? 60) * 1000;
   if (hit && Date.now() - hit.at < cacheMs) return hit.roles;
   const p = rpc(env);
   const factory = new Contract(env.FACTORY, ["function isLease(address) view returns (bool)"], p);
   const none: Roles = { isLease: false, landlord: false, mediator: false, tenant: false, incoming: false, former: false, state: -1, fundedAmount: 0n };
-  if (!(await factory.isLease(lease))) {
-    cache.set(key, { at: Date.now(), roles: none });
-    return none;
-  }
+  // "Not a lease" is never cached: it turns true the moment the landlord creates the lease.
+  if (!(await factory.isLease(lease))) return none;
   const t = await new Contract(env.LENS, lensAbi, p).termsFor(lease, account === ZeroAddress ? ZeroAddress : account);
   const roles: Roles = {
     isLease: true,

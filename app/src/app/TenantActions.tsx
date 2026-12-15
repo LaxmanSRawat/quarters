@@ -61,16 +61,35 @@ function approveStep(spender: string, amount: bigint, label: string): [string, S
   ];
 }
 
-export function PayShare({ address, share, onChanged }: { address: string; share: bigint; onChanged(): void }) {
+export function PayShare({ address, share, onChanged, reviewHash, photos = 0 }: { address: string; share: bigint; onChanged(): void; reviewHash?: string; photos?: number }) {
   const { busy, error, run } = useSend(onChanged);
+  const [agreed, setAgreed] = useState(false);
   const pay = () =>
     run([
+      [
+        "Checking the move-in photos haven't changed…",
+        async (s) => {
+          // Paying accepts the move-in set recorded right now: refuse if it changed since the roommate looked.
+          const current = String(await leaseAt(address, s).moveInReportHash()).toLowerCase();
+          if (reviewHash && current !== reviewHash.toLowerCase()) throw new Error("The landlord changed the move-in photos since you looked. Reload the page and review them again.");
+          return null;
+        },
+      ],
       approveStep(address, share, `Step 1 of 2: allow the lease to take ${formatUsd(share)}. Confirm in your wallet…`),
       [`Step 2 of 2: pay ${formatUsd(share)} into the lease. Confirm in your wallet…`, (s) => leaseAt(address, s).fund()],
     ]);
   return (
     <div className="q-act">
-      <button className="q-btn q-btn--primary" onClick={pay} disabled={!!busy}>Pay {formatUsd(share)}</button>
+      {photos > 0 && (
+        <label className="q-agree">
+          <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+          <span>
+            I've looked at the {photos} move-in photo{photos === 1 ? "" : "s"} below and they match the apartment. If one doesn't, don't pay yet: tell the
+            landlord, who can retake it until someone pays.
+          </span>
+        </label>
+      )}
+      <button className="q-btn q-btn--primary" onClick={pay} disabled={!!busy || (photos > 0 && !agreed)}>Pay {formatUsd(share)}</button>
       <p className="q-muted q-small">Two confirmations: one lets the lease take exactly your share, the second pays it.</p>
       <Status busy={busy} error={error} />
     </div>

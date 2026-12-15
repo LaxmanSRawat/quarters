@@ -27,6 +27,10 @@ import { explainError } from "./revert.ts";
 import { snapshot, STAGES, type Base, type Stage, type Terms, type Tenant, type View } from "./snapshot.ts";
 import { prefillCreate } from "./CreateLease.tsx";
 import { PayShare, WalkAway, HandOn, SwapControls, CompleteSwap, DisputeLine, Redeem, ReleaseDispute } from "./TenantActions.tsx";
+import { LandlordActions, MediatorActions } from "./LandlordActions.tsx";
+import { PhotoGrid, leaseFileFromLocker, photoPaths } from "./Evidence.tsx";
+import { lockerOn, cachedToken, signIn } from "./locker.ts";
+import type { Manifest } from "@quarters/shared";
 import usdcAbi from "@quarters/shared/abi/MockUSDC.json";
 import { storedLeaseFile, sampleLeaseFile, saveLeaseFile, downloadLeaseFile, placeName } from "./lease-store.ts";
 import { fmtDate, fmtDay, relative, daysLeft, nowSec, setChainClock } from "./format.ts";
@@ -34,7 +38,7 @@ import { fmtDate, fmtDay, relative, daysLeft, nowSec, setChainClock } from "./fo
 interface Known {
   file: LeaseFile;
   check: LeaseFileCheck;
-  source: "this browser" | "the sample" | "your file";
+  source: "this browser" | "the sample" | "your file" | "the locker";
 }
 
 const explorer = (path: string) => (NETWORK.explorer ? `${NETWORK.explorer}/${path}` : null);
@@ -60,6 +64,10 @@ export function LeasePage({ address }: { address: string }) {
   };
   const [fileError, setFileError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const [lockerToken, setLockerToken] = useState<string | null>(() => cachedToken(w.address));
+  const [moveIn, setMoveIn] = useState<{ hash: string; manifest: Manifest } | null>(null);
+  const [lockerNote, setLockerNote] = useState<string | null>(null);
+  useEffect(() => setLockerToken(cachedToken(w.address)), [w.address]);
 
   // The lease as nobody in particular sees it, plus its record.
   useEffect(() => {
@@ -114,16 +122,52 @@ export function LeasePage({ address }: { address: string }) {
     if (!recorded) return;
     let live = true;
     (async () => {
+      // 1. this browser's copy, if it still matches the lease
       const stored = storedLeaseFile(address);
-      const file = stored ?? (await sampleLeaseFile(address));
-      if (!file || !live) return setKnown(null);
-      const check = await checkLeaseFile(file, recorded);
-      if (live) setKnown({ file, check, source: stored ? "this browser" : "the sample" });
+      if (stored) {
+        const check = await checkLeaseFile(stored, recorded);
+        if (check.matchesLease) {
+          if (live) setKnown({ file: stored, check, source: "this browser" });
+        }
+      }
+      // 2. the locker: the move-in bundle the lease records (lease file and photos)
+      if (lockerOn && !/^0x0{64}$/.test(recorded)) {
+        try {
+          const got = await leaseFileFromLocker(address, recorded, lockerToken);
+          if (!live) return;
+          setMoveIn({ hash: recorded, manifest: got.manifest });
+          setLockerNote(null);
+          if (got.file) {
+            saveLeaseFile(address, got.file);
+            setKnown({ file: got.file, check: await checkLeaseFile(got.file, recorded), source: "the locker" });
+            return;
+          }
+        } catch (e) {
+          const status = (e as { status?: number }).status;
+          const unreachable = (e as { unreachable?: boolean }).unreachable;
+          if (live) setLockerNote(status === 401 ? "sign-in" : status === 403 ? "not-on-lease" : status === 404 ? null : unreachable ? "unreachable" : (e as Error).message);
+        }
+      }
+      if (stored) {
+        if (live) setKnown({ file: stored, check: await checkLeaseFile(stored, recorded), source: "this browser" });
+        return;
+      }
+      // 3. the sample's bundled file
+      const file = await sampleLeaseFile(address);
+      if (!file || !live) return;
+      setKnown({ file, check: await checkLeaseFile(file, recorded), source: "the sample" });
     })();
     return () => {
       live = false;
     };
-  }, [address, recorded]);
+  }, [address, recorded, lockerToken]);
+  const lockerSignIn = async () => {
+    try {
+      setLockerToken(await signIn(w));
+    } catch (e) {
+      setLockerNote((e as Error).message);
+    }
+  };
 
   // ?as=roommate|landlord|mediator opens that party's view (roommate: the first one).
   useEffect(() => {
@@ -300,6 +344,7 @@ export function LeasePage({ address }: { address: string }) {
             perspective={perspective}
             canAct={stage === "live" && !!w.address && !!perspective && sameAddress(perspective, w.address)}
             onChanged={() => setRefresh((n) => n + 1)}
+            moveIn={moveIn}
             viewingOther={viewingOther}
             who={perspective ? nameOf(perspective) : ""}
             terms={shown.view?.terms ?? null}
@@ -309,6 +354,26 @@ export function LeasePage({ address }: { address: string }) {
             address={address}
             known={known}
           />
+
+          {stage === "live" && role === "landlord" && !viewingOther && (
+            <LandlordActions address={address} base={shown.base} nameOf={nameOf} leaseFile={known?.check.matchesLease ? known.file : null} moveIn={moveIn} onChanged={() => setRefresh((n) => n + 1)} />
+          )}
+          {stage === "live" && role === "mediator" && !viewingOther && (
+            <MediatorActions address={address} base={shown.base} nameOf={nameOf} record={Array.isArray(shown.record) ? shown.record : null} onChanged={() => setRefresh((n) => n + 1)} />
+          )}
+
+          {moveIn && photoPaths(moveIn.manifest).length > 0 && (
+            <section className="q-card" aria-labelledby="photos-h">
+              <div className="q-card__head">
+                <h2 id="photos-h" className="q-h3">Move-in photos</h2>
+                <p className="q-muted">
+                  {photoPaths(moveIn.manifest).length} photos the landlord recorded before anyone paid.{" "}
+                  {t.fundedAmount === 0n && Number(t.state) === 0 ? "Each roommate confirms they match before paying." : "Each roommate confirmed them by paying."}
+                </p>
+              </div>
+              <PhotoGrid lease={address} hash={moveIn.hash} paths={photoPaths(moveIn.manifest)} token={lockerToken} />
+            </section>
+          )}
 
           <section className="q-card" aria-labelledby="deposit-h">
             <div className="q-card__head">
@@ -418,6 +483,13 @@ export function LeasePage({ address }: { address: string }) {
           <section className="q-card" aria-labelledby="evidence-h">
             <h2 id="evidence-h" className="q-h3">Lease file and evidence</h2>
             <FileStatus known={known} recorded={recorded ?? ""} />
+            {lockerOn && !known?.check.matchesLease && lockerNote === "sign-in" && w.status === "connected" && (
+              <button className="q-btn q-btn--small q-btn--primary" onClick={() => void lockerSignIn()}>Sign in to see the lease details</button>
+            )}
+            {lockerNote === "sign-in" && w.status !== "connected" && <p className="q-small">Connect the wallet named on this lease and sign in to see its details and photos.</p>}
+            {lockerNote === "not-on-lease" && <p className="q-small">This wallet isn't on the lease, so the locker keeps its details private.</p>}
+            {lockerNote === "unreachable" && <p className="q-warn-line">The evidence locker can't be reached right now.</p>}
+            {lockerNote && !["sign-in", "not-on-lease", "unreachable"].includes(lockerNote) && <p className="q-warn-line">{lockerNote}</p>}
             {fileError && <p className="q-err" role="alert">{fileError}</p>}
             <label className="q-btn q-btn--small q-filebtn">
               <Upload size={16} aria-hidden="true" />
@@ -430,7 +502,7 @@ export function LeasePage({ address }: { address: string }) {
                 Download a copy to send
               </button>
             )}
-            <p className="q-muted q-small">Move-in and move-out photos join the lease file when the evidence locker is ready.</p>
+            {!lockerOn && <p className="q-muted q-small">Photos need the evidence locker, which isn't set up for this network yet.</p>}
           </section>
 
           <section className="q-card" aria-labelledby="contract-h">
@@ -452,6 +524,7 @@ export function LeasePage({ address }: { address: string }) {
 
 /** What the chosen party sees first: their part and their next step. */
 function RoleView(props: {
+  moveIn: { hash: string; manifest: Manifest } | null;
   role: Role | null;
   perspective: string | null;
   canAct: boolean;
@@ -520,7 +593,7 @@ function RoleView(props: {
             {props.canAct && open ? (
               <>
                 <TestFunds need={share} onChanged={props.onChanged} />
-                <PayShare address={props.address} share={share} onChanged={props.onChanged} />
+                <PayShare address={props.address} share={share} onChanged={props.onChanged} reviewHash={props.moveIn?.hash} photos={photoPaths(props.moveIn?.manifest ?? null).length} />
               </>
             ) : (
               <p className="q-muted q-small">{open ? `Only ${props.who}'s wallet can pay this share, in test USDC on ${NETWORK.label}.` : "The payment deadline has passed."}</p>
@@ -605,7 +678,7 @@ function RoleView(props: {
             {base.swaps?.map((sw) => <SwapPanel key={sw.slot} swap={sw} nameOf={props.nameOf} side="landlord" />)}
           </>
         )}
-        <p className="q-muted q-small">Replacements, move-out and deductions open here as the lease reaches them, in the next builds.</p>
+        <p className="q-muted q-small">Move-in photos, hand-overs, move-out and deductions are in Landlord actions below as the lease reaches them.</p>
       </section>
     );
   }
@@ -623,7 +696,7 @@ function RoleView(props: {
         </>
       ) : (
         <>
-          <p className="q-h3">{open.length} dispute{open.length === 1 ? "" : "s"} to decide</p>
+          <p className="q-h3">{open.length ? `${open.length} dispute${open.length === 1 ? "" : "s"} to decide` : "No disputes waiting for a decision"}</p>
           <ul className="q-disputes">
             {base.disputes.map((d) => (
               <li key={d.id}>

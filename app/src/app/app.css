@@ -401,3 +401,27 @@ html { scroll-padding-top: 96px; }
 .q-actform--inline { max-width: 340px; justify-items: stretch; text-align: left; }
 .q-textarea { width: 100%; min-height: 64px; padding: 10px 14px; border-radius: 14px; border: 1.5px solid #d5dbcc; background: #fff; color: var(--q-ink); font: 400 .9375rem/1.45 var(--q-font); resize: vertical; }
 .q-textarea:focus-visible { outline: 3px solid var(--q-lime); outline-offset: 1px; border-color: var(--q-ink); }
+
+/* ---------- evidence, landlord and mediator actions (T5, T7) ---------- */
+.q-photogrid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.q-photogrid li { position: relative; display: grid; gap: 4px; }
+.q-photogrid img, .q-photogrid__wait { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 12px; background: var(--q-lime-50); border: 1px solid var(--q-line); display: block; }
+.q-photogrid__name { font-size: .8125rem; color: var(--q-muted); text-transform: capitalize; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-photogrid--small { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+.q-photogrid__x { position: absolute; right: 6px; top: 6px; background: #fff; }
+.q-picker { display: grid; gap: 10px; width: 100%; }
+.q-picker__row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.q-picker__row .q-field { flex: 1 1 180px; }
+.q-agree { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid var(--q-line); font-size: .9375rem; cursor: pointer; }
+.q-agree input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--q-leaf); flex: none; }
+.q-act--block { padding: 16px 0; border-top: 1px solid var(--q-line); }
+.q-act--block:first-of-type { border-top: 0; padding-top: 4px; }
+.q-act__title { font-weight: 600; }
+.q-actform--wide { max-width: 640px; }
+.q-checkrow { display: flex; flex-wrap: wrap; gap: 8px 18px; border: 0; padding: 0; margin: 0; }
+.q-checkrow label { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; }
+.q-checkrow input { width: 18px; height: 18px; accent-color: var(--q-leaf); }
+.q-splitpreview { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 14px; border-radius: 14px; background: var(--q-lime-50); font-size: .9375rem; }
+.q-form__pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; max-width: 520px; }
+.q-big--sm { font-size: 1.25rem; }
+.q-photogrid--small .q-photogrid__name { text-transform: none; font-family: var(--q-mono); font-size: .75rem; }

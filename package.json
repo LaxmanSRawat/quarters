@@ -25,7 +25,8 @@
     "app:build": "npm run build -w app",
     "e2e:tenant": "node scripts/e2e/tenant-flow.mjs",
     "locker:dev": "npm run dev -w locker",
-    "locker:test": "npm test -w locker"
+    "locker:test": "npm test -w locker",
+    "e2e:landlord": "node scripts/e2e/landlord-flow.mjs"
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.6.1",

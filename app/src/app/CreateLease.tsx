@@ -13,6 +13,7 @@ import {
   sameAddress,
   shortAddress,
   buildLeaseBundle,
+  detailsBytes,
   MAX_FILE_BYTES,
   type LeaseDetails,
   type LeaseFile,
@@ -22,6 +23,7 @@ import { NETWORK } from "./config.ts";
 import { factoryAt, leaseAt, predictNextLease } from "./chain.ts";
 import { explainError } from "./revert.ts";
 import { saveLeaseFile, downloadLeaseFile } from "./lease-store.ts";
+import { lockerOn, uploadBundle } from "./locker.ts";
 import { endOfDay, isoDay, fmtDay } from "./format.ts";
 
 interface Row {
@@ -144,7 +146,7 @@ type Step =
   | { kind: "idle" }
   | { kind: "busy"; text: string }
   | { kind: "error"; text: string }
-  | { kind: "done"; address: string; id: bigint; file: LeaseFile; hash: string };
+  | { kind: "done"; address: string; id: bigint; file: LeaseFile; hash: string; inLocker: boolean };
 
 export function CreateLease() {
   const w = useWallet();
@@ -215,6 +217,21 @@ export function CreateLease() {
       setStep({ kind: "busy", text: "Preparing the lease file…" });
       const predicted = await predictNextLease(w.reader);
       let bundle = await buildLeaseBundle({ chainId: NETWORK.chainId, lease: predicted, uploader: me, createdAt, details, agreementPdf: pdf });
+      // The lease file goes to the locker first (held as pending until the lease records it),
+      // so roommates can read it as soon as the lease exists. Not fatal: the download remains.
+      const files = (b: typeof bundle) => [
+        { path: "lease/details.json", bytes: detailsBytes(b.file.details) },
+        ...(pdf ? [{ path: "lease/agreement.pdf", bytes: pdf }] : []),
+      ];
+      let inLocker = false;
+      if (lockerOn) {
+        try {
+          await uploadBundle(w, bundle.file.manifest, files(bundle), (text) => setStep({ kind: "busy", text: `Saving the lease file to the evidence locker. ${text}` }));
+          inLocker = true;
+        } catch (err) {
+          console.warn("locker upload failed", err);
+        }
+      }
 
       setStep({ kind: "busy", text: "Confirm the new lease in MetaMask…" });
       const signer = await w.signer();
@@ -243,11 +260,19 @@ export function CreateLease() {
       // Another lease landed first, so the file names the wrong address: record a corrected one.
       if (!sameAddress(address, predicted)) {
         bundle = await buildLeaseBundle({ chainId: NETWORK.chainId, lease: address, uploader: me, createdAt, details, agreementPdf: pdf });
+        if (lockerOn) {
+          try {
+            await uploadBundle(w, bundle.file.manifest, files(bundle));
+            inLocker = true;
+          } catch {
+            inLocker = false;
+          }
+        }
         setStep({ kind: "busy", text: "One more signature: recording the lease file on the new lease…" });
         await (await leaseAt(address, signer).setMoveInReport(bundle.hash, "")).wait();
       }
       saveLeaseFile(address, bundle.file);
-      setStep({ kind: "done", address, id, file: bundle.file, hash: bundle.hash });
+      setStep({ kind: "done", address, id, file: bundle.file, hash: bundle.hash, inLocker });
       window.scrollTo({ top: 0 });
     } catch (err) {
       setStep({ kind: "error", text: explainError(err) });
@@ -454,7 +479,7 @@ function MoneyInput({ value, onChange, k, ...rest }: { value: string; onChange(v
   );
 }
 
-function Created({ address, id, file, hash }: { address: string; id: bigint; file: LeaseFile; hash: string }) {
+function Created({ address, id, file, hash, inLocker }: { address: string; id: bigint; file: LeaseFile; hash: string; inLocker: boolean }) {
   const link = `${location.origin}/app/?lease=${address}`;
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (what: string, text: string) => {
@@ -484,8 +509,10 @@ function Created({ address, id, file, hash }: { address: string; id: bigint; fil
       <div className="q-created__item">
         <p className="q-created__label">2. The lease file, with the address, names and agreement</p>
         <p className="q-muted q-small">
-          Until the evidence locker is ready, roommates open this file in Quarters to see those details. Its fingerprint{" "}
-          <code title={hash}>{hash.slice(0, 10)}…{hash.slice(-6)}</code> is recorded on the lease, so they can check nobody changed it.
+          {inLocker
+            ? "It is saved in the evidence locker, so roommates see these details when they sign in with their wallet. A copy to keep is below."
+            : "The evidence locker couldn't be reached, so send roommates this file; they open it in Quarters to see those details."}{" "}
+          Its fingerprint <code title={hash}>{hash.slice(0, 10)}…{hash.slice(-6)}</code> is recorded on the lease, so anyone can check nobody changed it.
         </p>
         <div className="q-created__actions">
           <button className="q-btn q-btn--small" onClick={() => downloadLeaseFile(address, file)}>

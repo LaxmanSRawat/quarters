@@ -42,5 +42,7 @@ export function explainError(err: unknown): string {
   if (parsed) return revertMessage(parsed.name, parsed.args);
   if (isError(err, "INSUFFICIENT_FUNDS")) return "This wallet doesn't have enough Sepolia ETH to pay the network fee.";
   if (isError(err, "NETWORK_ERROR") || isError(err, "TIMEOUT")) return "Couldn't reach the network. Check your connection and try again.";
+  // Our own checks throw plain sentences; pass those through.
+  if (err instanceof Error && !("code" in err) && /^[A-Z][^\n]{10,200}[.]$/.test(err.message)) return err.message;
   return "Something went wrong and nothing was sent. Try again, or reload the page.";
 }

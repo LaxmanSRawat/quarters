@@ -173,7 +173,7 @@ async function createBundle(env: Env, request: Request, lease: string): Promise<
   if (manifest.chainId !== Number(env.CHAIN_ID)) throw new HttpError(400, "The manifest is for another network.");
   if (manifest.kind === "ai-report") throw new HttpError(403, "Only the Quarters server writes AI reports.");
 
-  const roles = await rolesFor(env, lease, who);
+  const roles = await rolesFor(env, lease, who, true);
   let pending = false;
   if (manifest.kind === "move-in") {
     // The landlord's lease file and move-in photos. Before the lease exists, the landlord who

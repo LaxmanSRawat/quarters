@@ -28,3 +28,4 @@ app/dist/
 # the locker
 locker/.dev.vars
 locker/.wrangler/
+app/.taste-skill/

@@ -3,10 +3,11 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Upload, Search, FileJson, Home, KeyRound, Scale } from "lucide-react";
-import { formatUsd, leaseState, checkLeaseFile, parseLeaseFile } from "@quarters/shared";
+import { formatUsd, leaseState, checkLeaseFile, parseLeaseFile, sameAddress } from "@quarters/shared";
 import { useWallet } from "./wallet.tsx";
 import { NETWORK } from "./config.ts";
-import { scanLeases, findByFingerprint, type LeaseSummary, type Role } from "./chain.ts";
+import { scanLeases, findByFingerprint, factoryAt, type LeaseSummary, type Role } from "./chain.ts";
+import { useSend } from "./TenantActions.tsx";
 import { explainError } from "./revert.ts";
 import { storedLeaseFile, saveLeaseFile, placeName } from "./lease-store.ts";
 import { hrefForInput } from "./route.ts";
@@ -98,7 +99,39 @@ export function MyLeases() {
         </div>
       )}
       <FindLease />
+      <FactoryControls />
     </div>
+  );
+}
+
+/** Only for the factory's owner: pause new leases in an emergency (existing leases keep working). */
+function FactoryControls() {
+  const w = useWallet();
+  const [state, setState] = useState<{ owner: string; paused: boolean } | null>(null);
+  const [refresh, setRefresh] = useState(0);
+  const { busy, error, run } = useSend(() => setRefresh((n) => n + 1));
+  useEffect(() => {
+    if (!w.address) return;
+    const f = factoryAt(w.reader);
+    Promise.all([f.owner(), f.paused()]).then(([owner, paused]) => setState({ owner, paused })).catch(() => setState(null));
+  }, [w.address, w.reader, refresh]);
+  if (!state || !w.address || !sameAddress(state.owner, w.address)) return null;
+  return (
+    <section className="q-card q-find" aria-labelledby="factory-h">
+      <h2 id="factory-h" className="q-h3">Factory controls</h2>
+      <p className="q-small">
+        {state.paused ? "New leases are paused. Existing leases keep working, and nobody can pause those." : "New leases are open. Pause them only in an emergency, such as a bug found in the lease contract; existing leases keep working either way."}
+      </p>
+      <button
+        className={state.paused ? "q-btn q-btn--primary" : "q-btn q-btn--small q-btn--danger"}
+        disabled={!!busy}
+        onClick={() => run([[state.paused ? "Reopening new leases. Confirm in your wallet…" : "Pausing new leases. Confirm in your wallet…", async (s) => (state.paused ? factoryAt(s).unpause() : factoryAt(s).pause())]])}
+      >
+        {state.paused ? "Reopen new leases" : "Pause new leases"}
+      </button>
+      {busy && <p className="q-busy" role="status">{busy}</p>}
+      {error && <p className="q-err" role="alert">{error}</p>}
+    </section>
   );
 }
 

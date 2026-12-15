@@ -48,6 +48,9 @@ VITE_NETWORK=local npm run app:dev   # against npm run node + deploy:local
 npm test -w app       # Vitest for app/
 npm run app:build     # static build in app/dist
 npm run e2e:tenant    # click-through test of the tenant flows on the local chain (setup in scripts/e2e/tenant-flow.mjs)
+npm run e2e:landlord  # the landlord, mediator and admin flows with the locker (setup in scripts/e2e/landlord-flow.mjs)
+npm run locker:dev    # the evidence locker (Cloudflare Worker, local R2 and KV) on :8787, against the local chain
+npm run locker:test   # the locker's integration test (needs the local chain)
 npm run sample:file   # rebuild the sample lease's file and agreement PDF in app/public/samples
 npm run sample:details  # one Sepolia transaction: record that file's fingerprint on lease 0
 ```
