@@ -10,3 +10,15 @@ coverage/
 .DS_Store
 deployments/local.json
 deployments/*.tmp
+
+# sprint 6
+shared/deployments/local.json
+app/dist/
+.taste-skill/chrome-*/
+.impeccable/review/
+# taste-skill gate state (the waivers and dealing histories are kept)
+.taste-skill/gate/
+.taste-skill/gate*.json
+.taste-skill/build*.json
+.taste-skill/unarmed.json
+.taste-skill/gate-hook-missing.txt

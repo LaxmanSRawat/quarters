@@ -1,0 +1,26 @@
+{
+  "chainId": 11155111,
+  "deployedAt": "2026-12-13T18:42:38.057Z",
+  "deployBlock": 12330814,
+  "contracts": {
+    "MockUSDC": "0x8Ece289126E76ffa9dD67B3CA7bcFB607c9D2D64",
+    "LeaseEscrow": "0x98baAeD865B4Ca2b33B4B2D2F1bf29946514c758",
+    "LeaseFactory": "0x1e580C9f0CeBcEC1FE68c2f52636D2556C986162",
+    "LeaseLens": "0x962517EB6a20b691E258c7496F8d7c83a2e5bCE7"
+  },
+  "admin": "0x6334034E4366D85Aa5A39fdE21C63B177c04133C",
+  "sampleLease": {
+    "leaseId": 0,
+    "address": "0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609",
+    "createdAt": "2026-12-13T18:51:37.141Z",
+    "tenants": [
+      "0x5fa0270F4A7cEd15401e9B9B653503375E9b89C0",
+      "0xd1dE78E7360D7fc17FF82b7f9030eaF5D3fBd0F3"
+    ],
+    "shares": [
+      "750000000",
+      "750000000"
+    ],
+    "arbitrator": "0x35BeFf449630EB182250B2A13a06B3Fe58977D5C"
+  }
+}

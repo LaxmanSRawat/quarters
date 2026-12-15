@@ -1,0 +1,346 @@
+[
+  {
+    "inputs": [
+      {
+        "internalType": "contract LeaseEscrow",
+        "name": "lease",
+        "type": "address"
+      }
+    ],
+    "name": "getDeductions",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint128",
+            "name": "amount",
+            "type": "uint128"
+          },
+          {
+            "internalType": "uint120",
+            "name": "applied",
+            "type": "uint120"
+          },
+          {
+            "internalType": "uint8",
+            "name": "slots",
+            "type": "uint8"
+          }
+        ],
+        "internalType": "struct Deduction[]",
+        "name": "lines",
+        "type": "tuple[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "contract LeaseEscrow",
+        "name": "lease",
+        "type": "address"
+      }
+    ],
+    "name": "getDisputes",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "address",
+            "name": "tenant",
+            "type": "address"
+          },
+          {
+            "internalType": "uint64",
+            "name": "openedAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint8",
+            "name": "slot",
+            "type": "uint8"
+          },
+          {
+            "internalType": "enum DisputeKind",
+            "name": "kind",
+            "type": "uint8"
+          },
+          {
+            "internalType": "enum DisputeStatus",
+            "name": "status",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint96",
+            "name": "amount",
+            "type": "uint96"
+          },
+          {
+            "internalType": "uint96",
+            "name": "toTenant",
+            "type": "uint96"
+          },
+          {
+            "internalType": "uint64",
+            "name": "line",
+            "type": "uint64"
+          }
+        ],
+        "internalType": "struct Dispute[]",
+        "name": "list",
+        "type": "tuple[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "contract LeaseEscrow",
+        "name": "lease",
+        "type": "address"
+      }
+    ],
+    "name": "getTenants",
+    "outputs": [
+      {
+        "internalType": "address[]",
+        "name": "tenants",
+        "type": "address[]"
+      },
+      {
+        "internalType": "uint256[]",
+        "name": "shares",
+        "type": "uint256[]"
+      },
+      {
+        "internalType": "bool[]",
+        "name": "paid",
+        "type": "bool[]"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [
+      {
+        "internalType": "contract LeaseEscrow",
+        "name": "lease",
+        "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "account",
+        "type": "address"
+      }
+    ],
+    "name": "termsFor",
+    "outputs": [
+      {
+        "components": [
+          {
+            "internalType": "uint256",
+            "name": "leaseId",
+            "type": "uint256"
+          },
+          {
+            "internalType": "address",
+            "name": "landlord",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "arbitrator",
+            "type": "address"
+          },
+          {
+            "internalType": "address",
+            "name": "stablecoin",
+            "type": "address"
+          },
+          {
+            "internalType": "uint256",
+            "name": "monthlyRent",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "depositTotal",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "fundedAmount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "myShare",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bool",
+            "name": "isTenant",
+            "type": "bool"
+          },
+          {
+            "internalType": "bool",
+            "name": "myPaid",
+            "type": "bool"
+          },
+          {
+            "internalType": "enum LeaseState",
+            "name": "state",
+            "type": "uint8"
+          },
+          {
+            "internalType": "uint64",
+            "name": "fundingDeadline",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "leaseEnd",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "swapClaimWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "deductionWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "bytes32",
+            "name": "moveInReportHash",
+            "type": "bytes32"
+          },
+          {
+            "internalType": "string",
+            "name": "moveInReportURI",
+            "type": "string"
+          },
+          {
+            "components": [
+              {
+                "internalType": "address",
+                "name": "incoming",
+                "type": "address"
+              },
+              {
+                "internalType": "enum SwapStatus",
+                "name": "status",
+                "type": "uint8"
+              },
+              {
+                "internalType": "uint64",
+                "name": "claimsCloseAt",
+                "type": "uint64"
+              },
+              {
+                "internalType": "uint256",
+                "name": "price",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "claimsTotal",
+                "type": "uint256"
+              },
+              {
+                "internalType": "uint256",
+                "name": "disputed",
+                "type": "uint256"
+              }
+            ],
+            "internalType": "struct Swap",
+            "name": "mySwap",
+            "type": "tuple"
+          },
+          {
+            "internalType": "uint256",
+            "name": "mySwapSlot",
+            "type": "uint256"
+          },
+          {
+            "internalType": "bool",
+            "name": "isIncoming",
+            "type": "bool"
+          },
+          {
+            "internalType": "uint64",
+            "name": "vacatedAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "deductionsCloseAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint256",
+            "name": "deductionCount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "deductionsOwed",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "myDeducted",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "myRedeemable",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint64",
+            "name": "disputeWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "arbitrationWindow",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint64",
+            "name": "disputesCloseAt",
+            "type": "uint64"
+          },
+          {
+            "internalType": "uint256",
+            "name": "disputeCount",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "disputesLocked",
+            "type": "uint256"
+          },
+          {
+            "internalType": "uint256",
+            "name": "myDisputed",
+            "type": "uint256"
+          }
+        ],
+        "internalType": "struct LeaseTerms",
+        "name": "t",
+        "type": "tuple"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  }
+]
