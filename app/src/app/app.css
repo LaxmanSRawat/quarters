@@ -45,7 +45,9 @@ code { font-family: var(--q-mono); font-size: .8125rem; }
 .q-main { width: min(1120px, calc(100% - 32px)); margin: 32px auto 96px; }
 
 .q-empty { display: grid; justify-items: start; gap: 16px; max-width: 560px; padding: 48px; background: #fff; border-radius: 24px; border: 1px solid var(--q-line); }
-.q-empty img { width: 96px; height: 96px; object-fit: contain; }
+.q-empty img { width: 240px; height: 180px; object-fit: contain; margin: -8px 0 -8px -12px; }
+/* Small line drawings beside an empty part of a lease (no disputes, no photos yet). */
+.q-art { display: block; width: 160px; height: 120px; object-fit: contain; }
 .q-empty h1 { font-size: 1.75rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; }
 .q-empty p { color: var(--q-ink-2); max-width: 60ch; }
 .q-empty__note { font-size: .875rem; color: var(--q-muted) !important; }

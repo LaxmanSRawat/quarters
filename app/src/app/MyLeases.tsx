@@ -79,7 +79,7 @@ export function MyLeases() {
         <div className="q-card q-skeleton" aria-busy="true" aria-label="Finding your leases" />
       ) : leases.length === 0 ? (
         <Empty
-          img="/img/3d/key.webp"
+          img="/img/empty/leases.webp"
           title="No lease names this wallet yet"
           body="If your landlord has created your lease, they may have used another wallet address for you. Open the link or the lease file they sent, or create a lease if you're the landlord."
           action={{ href: "/app/#create", label: "Create a lease" }}
@@ -241,7 +241,7 @@ export function FindResults({ hash }: { hash: string }) {
   if (!found.length) {
     return (
       <Empty
-        img="/img/3d/document.webp"
+        img="/img/empty/not-found.webp"
         title="No lease has this fingerprint"
         body={`Nothing on ${NETWORK.label} records ${hash.slice(0, 10)}…${hash.slice(-6)}. Check that you copied the whole fingerprint, or ask your landlord for the lease link.`}
         action={{ href: "/app/", label: "Go to my leases" }}

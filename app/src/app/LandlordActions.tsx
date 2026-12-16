@@ -93,6 +93,7 @@ function MoveInReport({ address, leaseFile, moveIn, onChanged }: LandlordProps) 
   return (
     <div className="q-act q-act--block">
       <p className="q-act__title">Move-in photos</p>
+      {existing.length === 0 && <img className="q-art" src="/img/empty/photos.webp" alt="" width="160" height="120" />}
       <p className="q-small">
         Photograph each room before you send the lease link. Roommates review these photos and confirm they match before they pay, and the set
         locks at the first payment. {existing.length ? `${existing.length} photo${existing.length === 1 ? "" : "s"} recorded so far.` : "No photos recorded yet."}

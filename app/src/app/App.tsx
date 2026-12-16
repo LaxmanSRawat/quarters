@@ -20,7 +20,7 @@ export function App() {
         {route.name === "find" && <FindResults hash={route.hash} />}
         {route.name === "bad-link" && (
           <Empty
-            img="/img/3d/key.webp"
+            img="/img/empty/not-found.webp"
             title="That lease link doesn't work"
             body="Check the link your landlord sent. A lease address starts with 0x and has 40 more characters; a lease fingerprint has 64."
             action={{ href: "/app/", label: "Go to my leases" }}

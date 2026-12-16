@@ -710,6 +710,7 @@ function RoleView(props: {
       <p className="q-eyebrow">Mediator view</p>
       {base.disputes.length === 0 ? (
         <>
+          <img className="q-art" src="/img/empty/disputes.webp" alt="" width="160" height="120" />
           <p className="q-h3">No disputes on this lease</p>
           <p>The mediator only steps in if a roommate disputes a charge. Each dispute then appears here with both sides' reasons and photos, and is decided within 30 days.</p>
         </>

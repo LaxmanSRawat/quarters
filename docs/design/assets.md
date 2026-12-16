@@ -62,6 +62,8 @@ Upload `gen1-hero.png` first, then send:
 
 Until the images arrive, the pages use lime-tinted 3dicons in these slots. Nothing ships blank.
 
+**Done 2026-12-16 for generations 1 to 3.** `scripts/design/cut-illustrations.py` cuts the three downloads in `docs/design/` into transparent WebPs: `img/hero-art.webp`, `img/steps/{fund,pass-on,move-out,dispute}.webp` and `img/empty/{leases,not-found,photos,disputes}.webp`. The empty drawings appear on "no lease names this wallet" (leases), a bad link or unknown fingerprint (not-found), the landlord's move-in photos step before any are recorded (photos) and the mediator's "no disputes" card (disputes). Generation 2 came back with five tiles, not six: the quarter-wedge tile is missing, and the camera-at-a-wall tile has no slot yet, so it isn't exported. The 404 page doesn't exist yet.
+
 ### Generation 4: move-in and move-out photos of one wall (landscape, for the mediator screen)
 
 Replaces `app/public/img/evidence/wall-move-in.webp` and `wall-move-out.webp`, which are drawn placeholders. Save the download as `docs/design/generated/gen4-evidence.png`.
