@@ -2,6 +2,8 @@
 // It answers like a background function (202 at once, then works) and, unless REPORT_LIVE=1,
 // replays the sample model response for every room instead of calling Claude, so it costs
 // nothing. Settings: PORT (8899), LOCKER_URL (http://127.0.0.1:8787), REPORT_SECRET.
+// REPORT_LIVE=1 calls Claude with whatever credentials the environment holds; on Netlify's
+// Free plan the AI Gateway refuses calls from outside a deployed function.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import type Anthropic from "@anthropic-ai/sdk";
