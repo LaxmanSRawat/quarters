@@ -107,3 +107,24 @@ test("a job fails cleanly, and says why, when every room fails", async () => {
   assert.match(out.status === "failed" ? out.error : "", /declined/);
   assert.equal(d.posted.length, 1);
 });
+
+test("guardrails: rooms over the limit and rooms that could break the budget are skipped, with the reason", async () => {
+  const many = deps({
+    getManifest: async (_l: string, hash: string) => ({
+      files: (hash === "in" ? ["a/1.jpg", "b/1.jpg", "c/1.jpg"] : ["a/1.jpg", "b/1.jpg", "c/1.jpg"]).map((path) => ({ path, type: "image/jpeg" })),
+    }),
+    limits: { maxRooms: 2, maxUsd: 0.2, maxTokens: 8000, effort: "medium" },
+  });
+  const out = await runReport({ id: "j3", lease: "0xabc", chainId: 31337, moveIn: "in", moveOut: "out" }, many);
+  assert.equal(out.status, "done");
+  if (out.status !== "done") return;
+  const report = JSON.parse(Buffer.from(out.files[0].base64, "base64").toString()) as Report;
+  assert.ok(report.failedRooms.some((f) => f.room === "c" && /2-room limit/.test(f.reason)));
+  assert.ok(report.meta.usage.estimatedUsd > 0);
+  assert.equal(report.meta.limits.effort, "medium");
+  // a tiny budget skips every room before spending anything
+  const broke = deps({ limits: { maxUsd: 0.001 } });
+  const none = await runReport({ id: "j4", lease: "0xabc", chainId: 31337, moveIn: "in", moveOut: "out" }, broke);
+  assert.equal(broke.calls, 0);
+  assert.equal(none.status, "failed");
+});

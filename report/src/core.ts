@@ -98,8 +98,8 @@ export interface RoomPlan {
 const roomOf = (path: string) => path.split("/")[0];
 const angleOf = (path: string) => path.split("/").slice(1).join("/").replace(/\.[a-z0-9]+$/, "");
 
-/** Rooms with move-out photos, their photos paired by angle name; at most MAX_IMAGES images each. */
-export function planRooms(moveInPaths: string[], moveOutPaths: string[]): RoomPlan[] {
+/** Rooms with move-out photos, their photos paired by angle name; at most `maxImages` images each. */
+export function planRooms(moveInPaths: string[], moveOutPaths: string[], maxImages = MAX_IMAGES): RoomPlan[] {
   const rooms = [...new Set(moveOutPaths.map(roomOf))].sort();
   return rooms.map((room) => {
     const ins = moveInPaths.filter((p) => roomOf(p) === room).sort();
@@ -117,7 +117,7 @@ export function planRooms(moveInPaths: string[], moveOutPaths: string[]): RoomPl
     let used = 0;
     for (const p of pairs) {
       const cost = (p.moveIn ? 1 : 0) + (p.moveOut ? 1 : 0);
-      if (used + cost <= MAX_IMAGES) {
+      if (used + cost <= maxImages) {
         kept.push(p);
         used += cost;
       } else dropped.push(...[p.moveIn, p.moveOut].filter((x): x is string => !!x));
@@ -132,7 +132,11 @@ export interface ImageInput {
 }
 
 /** One request per room: each photo labelled with its bundle path, move-in before move-out. */
-export function buildRoomRequest(plan: RoomPlan, images: Map<string, ImageInput>, opts: { fallbacks: boolean }): Anthropic.Beta.MessageCreateParamsNonStreaming {
+export function buildRoomRequest(
+  plan: RoomPlan,
+  images: Map<string, ImageInput>,
+  opts: { fallbacks: boolean; maxTokens?: number; effort?: "low" | "medium" | "high" },
+): Anthropic.Beta.MessageCreateParamsNonStreaming {
   const content: Anthropic.Beta.BetaContentBlockParam[] = [
     {
       type: "text",
@@ -154,10 +158,13 @@ export function buildRoomRequest(plan: RoomPlan, images: Map<string, ImageInput>
   content.push({ type: "text", text: `Report every change in the ${plan.room} between move-in and move-out.` });
   return {
     model: MODEL,
-    max_tokens: 16000,
+    max_tokens: opts.maxTokens ?? 16000,
     thinking: { type: "adaptive" },
     system: [{ type: "text", text: SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-    output_config: { format: { type: "json_schema", schema: ROOM_SCHEMA as unknown as Record<string, unknown> } },
+    output_config: {
+      format: { type: "json_schema", schema: ROOM_SCHEMA as unknown as Record<string, unknown> },
+      ...(opts.effort ? { effort: opts.effort } : {}),
+    },
     messages: [{ role: "user", content }],
     ...(opts.fallbacks ? { betas: [FALLBACK_BETA], fallbacks: "default" as const } : {}),
   };
@@ -213,8 +220,21 @@ export function parseRoomResponse(plan: RoomPlan, message: Anthropic.Beta.BetaMe
   const notComparable = (r.notComparable as Record<string, unknown>[])
     .filter((n) => n && isStr(n.reason) && isPhoto(n.moveInPhoto) && isPhoto(n.moveOutPhoto))
     .map((n) => ({ moveInPhoto: (n.moveInPhoto as string | null) ?? null, moveOutPhoto: (n.moveOutPhoto as string | null) ?? null, reason: n.reason as string }));
-  if (plan.dropped.length) notes.push(`${plan.dropped.length} photo${plan.dropped.length === 1 ? " was" : "s were"} over the ${MAX_IMAGES}-image limit and not compared: ${plan.dropped.join(", ")}.`);
+  if (plan.dropped.length) notes.push(`${plan.dropped.length} photo${plan.dropped.length === 1 ? " was" : "s were"} over the per-room photo limit and not compared: ${plan.dropped.join(", ")}.`);
   return { ok: true, report: { room: plan.room, summary: r.summary, findings, notComparable, notes, servedBy: message.model } };
+}
+
+/** Claude Sonnet 5.5 list prices per million tokens, for the per-report budget (an estimate). */
+export const PRICE = { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 };
+
+export function costUsd(usage: { input_tokens?: number | null; output_tokens?: number | null; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null }): number {
+  return (
+    ((usage.input_tokens ?? 0) * PRICE.input +
+      (usage.output_tokens ?? 0) * PRICE.output +
+      (usage.cache_read_input_tokens ?? 0) * PRICE.cacheRead +
+      (usage.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite) /
+    1_000_000
+  );
 }
 
 export interface ReportMeta {
@@ -225,7 +245,8 @@ export interface ReportMeta {
   model: string;
   generatedAt: string;
   fallbacks: boolean;
-  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number };
+  usage: { inputTokens: number; outputTokens: number; cacheReadTokens: number; estimatedUsd: number };
+  limits: { maxRooms: number; maxImagesPerRoom: number; maxUsd: number; effort: string };
 }
 
 export interface Report {

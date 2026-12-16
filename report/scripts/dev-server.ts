@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import type Anthropic from "@anthropic-ai/sdk";
 import { runReport } from "../src/run.ts";
-import { lockerDeps, prepareImage, claudeCaller, timingSafeEqual, isJob } from "../src/deps.ts";
+import { lockerDeps, prepareImage, claudeCaller, timingSafeEqual, isJob, limitsFromEnv } from "../src/deps.ts";
 
 const port = Number(process.env.PORT ?? 8899);
 const lockerUrl = process.env.LOCKER_URL ?? "http://127.0.0.1:8787";
@@ -55,6 +55,7 @@ createServer(async (req, res) => {
     return;
   }
   res.writeHead(202).end();
-  const out = await runReport(job, { ...lockerDeps(lockerUrl, secret), prepareImage, callClaude: live ? claudeCaller() : replay, fallbacks: true });
+  const { edge, ...limits } = limitsFromEnv(process.env);
+  const out = await runReport(job, { ...lockerDeps(lockerUrl, secret), prepareImage: (b) => prepareImage(b, edge), callClaude: live ? claudeCaller() : replay, fallbacks: true, concurrency: 1, limits });
   console.log(`report ${job.id} for ${job.lease}: ${out.status}${out.status === "failed" ? ` (${out.error})` : ""}`);
 }).listen(port, "127.0.0.1", () => console.log(`report dev server on :${port} (${live ? "LIVE model calls" : "sample responses, no model calls"})`));

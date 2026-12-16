@@ -18,10 +18,13 @@ DEPLOY_BLOCK = "12330814"
 SAMPLE_LEASE = "0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609"
 ALLOWED_ORIGINS = "https://quarters.pages.dev,http://localhost:5173,http://localhost:5174"
 # The AI damage report (T8). REPORT_SECRET is a Worker secret shared with the Netlify function.
-REPORT_URL = ""
-REPORTS_PER_LEASE = "5"
-REPORTS_PER_DAY = "3"
-REPORTS_PER_MONTH = "12"
+# Tight caps for Netlify's Free plan (300 credits a month, a report about 55-90 credits): an
+# empty REPORT_URL turns reports off.
+REPORT_URL = "https://quarters-report.netlify.app/.netlify/functions/damage-report-background"
+REPORTS_PER_LEASE = "2"
+REPORTS_PER_DAY = "1"
+REPORTS_PER_MONTH = "2"
+REPORTS_PER_WALLET_DAY = "1"
 
 [[r2_buckets]]
 binding = "FILES"

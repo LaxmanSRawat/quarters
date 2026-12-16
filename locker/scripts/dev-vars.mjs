@@ -21,6 +21,11 @@ const vars = {
   // the local report server (npm run report:dev) reads the same secret from this file
   REPORT_URL: "http://127.0.0.1:8899",
   REPORT_SECRET: randomBytes(32).toString("hex"),
+  // generous caps locally: the local report server replays a sample and costs nothing
+  REPORTS_PER_LEASE: "5",
+  REPORTS_PER_DAY: "50",
+  REPORTS_PER_MONTH: "500",
+  REPORTS_PER_WALLET_DAY: "50",
 };
 writeFileSync(new URL("../.dev.vars", import.meta.url), Object.entries(vars).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
 console.log(`locker/.dev.vars written for chain ${vars.CHAIN_ID} (factory ${vars.FACTORY})`);

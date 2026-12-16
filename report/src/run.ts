@@ -3,7 +3,7 @@
 // world comes in as `deps`, so tests run it with a recorded model response.
 
 import type Anthropic from "@anthropic-ai/sdk";
-import { planRooms, buildRoomRequest, parseRoomResponse, reportFiles, ADVISORY, MODEL, type ImageInput, type Report, type RoomReport } from "./core.ts";
+import { planRooms, buildRoomRequest, parseRoomResponse, reportFiles, costUsd, ADVISORY, MODEL, MAX_IMAGES, type ImageInput, type Report, type RoomReport } from "./core.ts";
 
 export interface Job {
   id: string;
@@ -27,6 +27,13 @@ export interface Deps {
   fallbacks: boolean;
   concurrency?: number;
   now?: () => Date;
+  /** Guardrails: rooms per report, photos per room, a hard spend ceiling, and the effort level. */
+  limits?: { maxRooms?: number; maxImagesPerRoom?: number; maxUsd?: number; maxTokens?: number; effort?: "low" | "medium" | "high" };
+}
+
+/** What one room can cost at most, from its image count and the output cap, to decide before sending it. */
+function worstCaseUsd(images: number, maxTokens: number): number {
+  return costUsd({ input_tokens: images * 4800 + 3000, output_tokens: maxTokens });
 }
 
 export type ResultBody =
@@ -40,10 +47,13 @@ export async function runReport(job: Job, deps: Deps): Promise<ResultBody> {
   let result: ResultBody;
   try {
     const [moveIn, moveOut] = await Promise.all([deps.getManifest(job.lease, job.moveIn), deps.getManifest(job.lease, job.moveOut)]);
-    const plans = planRooms(photos(moveIn), photos(moveOut));
-    if (!plans.length) throw new Error("The move-out bundle has no photos to compare.");
+    const limits = { maxRooms: 4, maxImagesPerRoom: MAX_IMAGES, maxUsd: 0.5, maxTokens: 16000, ...deps.limits };
+    const all = planRooms(photos(moveIn), photos(moveOut), limits.maxImagesPerRoom);
+    if (!all.length) throw new Error("The move-out bundle has no photos to compare.");
+    const plans = all.slice(0, limits.maxRooms);
+    let spent = 0;
     const rooms: RoomReport[] = [];
-    const failedRooms: Report["failedRooms"] = [];
+    const failedRooms: Report["failedRooms"] = all.slice(limits.maxRooms).map((p) => ({ room: p.room, reason: `Over the ${limits.maxRooms}-room limit for one report.` }));
     const usage = { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 };
     let next = 0;
     const worker = async () => {
@@ -55,7 +65,13 @@ export async function runReport(job: Job, deps: Deps): Promise<ResultBody> {
             if (p.moveIn) images.set(p.moveIn, await deps.prepareImage(await deps.getFile(job.lease, job.moveIn, p.moveIn)));
             if (p.moveOut) images.set(p.moveOut, await deps.prepareImage(await deps.getFile(job.lease, job.moveOut, p.moveOut)));
           }
-          const message = await deps.callClaude(buildRoomRequest(plan, images, { fallbacks: deps.fallbacks }));
+          // Stop before a room that could take the report over its budget.
+          if (spent + worstCaseUsd(images.size, limits.maxTokens) > limits.maxUsd) {
+            failedRooms.push({ room: plan.room, reason: "Skipped to keep the report within its spending limit." });
+            continue;
+          }
+          const message = await deps.callClaude(buildRoomRequest(plan, images, { fallbacks: deps.fallbacks, maxTokens: limits.maxTokens, effort: limits.effort }));
+          spent += costUsd(message.usage);
           usage.inputTokens += message.usage.input_tokens ?? 0;
           usage.outputTokens += message.usage.output_tokens ?? 0;
           usage.cacheReadTokens += message.usage.cache_read_input_tokens ?? 0;
@@ -67,7 +83,7 @@ export async function runReport(job: Job, deps: Deps): Promise<ResultBody> {
         }
       }
     };
-    await Promise.all(Array.from({ length: Math.min(deps.concurrency ?? 3, plans.length) }, worker));
+    await Promise.all(Array.from({ length: Math.min(deps.concurrency ?? 1, plans.length) }, worker));
     if (!rooms.length) throw new Error(`No room could be compared: ${failedRooms.map((f) => `${f.room}: ${f.reason}`).join("; ")}`);
     rooms.sort((a, b) => a.room.localeCompare(b.room));
     const report: Report = {
@@ -82,7 +98,8 @@ export async function runReport(job: Job, deps: Deps): Promise<ResultBody> {
         model: MODEL,
         generatedAt: (deps.now?.() ?? new Date()).toISOString(),
         fallbacks: deps.fallbacks,
-        usage,
+        usage: { ...usage, estimatedUsd: Math.round(spent * 10000) / 10000 },
+        limits: { maxRooms: limits.maxRooms, maxImagesPerRoom: limits.maxImagesPerRoom, maxUsd: limits.maxUsd, effort: limits.effort ?? "default" },
       },
       rooms,
       failedRooms,

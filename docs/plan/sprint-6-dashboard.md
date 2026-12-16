@@ -228,7 +228,11 @@ The dashboard (T1–T5) is usable on its own, and so is the locker (T6–T7), so
     - `npm run report:test` (5 tests) runs against a sample response written by hand in the API's shape (`report/test/fixtures/`).
     - The locker test covers requests, refusals, the secret and the caps.
     - `npm run e2e:landlord` runs a report through the local stand-in (`npm run report:dev`, which replays the sample).
-  - **Still to do:** deploy the function to Netlify, then a short live eval on 2–3 rooms with your approval and a credit budget. The first live response then replaces the hand-written sample.
+  - **Deployed 2026-12-15:** the function at https://quarters-report.netlify.app (`/.netlify/functions/damage-report-background`). The live locker's `REPORT_URL` points to it, and both hold `REPORT_SECRET`. The live app shows the report card.
+  - **Guardrails** for Netlify's Free plan (300 credits a month, a limit of 90 a minute, and every project paused when credits run out). Each is a setting:
+    - **In the locker:** 1 report a day and 2 a month across the site, 2 per lease, 1 request per wallet a day, one report running at a time, and an empty `REPORT_URL` turns reports off.
+    - **In the function:** rooms one at a time, at most 4 rooms and 12 photos per room, photos at 1,568 px, `max_tokens` 8,000, effort `medium`, and a hard ceiling of $0.50 a report (about 90 credits), checked before each room.
+  - **Live eval (`scripts/eval/ai-report-eval.ts`), still to run:** bedroom 2 with a new gouge, and an unchanged kitchen as the control. Running it on this Mac through `netlify dev:exec` and `netlify dev` failed with "Mismatched source IP": the gateway's local credentials didn't match this Mac's address, which a VPN can cause. Nothing was spent. It needs either a run without the VPN, or a run through the deployed function on Sepolia.
   - **Not built:** a roommate starting a dispute from a finding. The roommate reads the findings and writes their own dispute.
 - [x] **T9 End-to-end tests and a local demo.** Playwright runs the main flows: create, fund, swap with a disputed claim, move-out with a deduction, dispute, ruling. A seed script loads sample photos into a local locker.
   - Done 2026-12-15:

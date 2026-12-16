@@ -55,7 +55,7 @@ before(async () => {
   await new Promise<void>((r) => reportStub.listen(8897, "127.0.0.1", r));
   execFileSync("node", ["scripts/dev-vars.mjs"], { cwd: `${root}locker` });
   store = mkdtempSync(`${tmpdir()}/quarters-locker-`);
-  worker = spawn("npx", ["wrangler", "dev", "--port", "8788", "--ip", "127.0.0.1", "--persist-to", store, "--var", `ALLOWED_ORIGINS:${ORIGIN}`, "--var", "ROLE_CACHE_SECONDS:0", "--var", `REPORT_URL:http://127.0.0.1:8897`, "--var", `REPORT_SECRET:${REPORT_SECRET}`, "--var", "REPORTS_PER_LEASE:2"], {
+  worker = spawn("npx", ["wrangler", "dev", "--port", "8788", "--ip", "127.0.0.1", "--persist-to", store, "--var", `ALLOWED_ORIGINS:${ORIGIN}`, "--var", "ROLE_CACHE_SECONDS:0", "--var", `REPORT_URL:http://127.0.0.1:8897`, "--var", `REPORT_SECRET:${REPORT_SECRET}`, "--var", "REPORTS_PER_LEASE:3", "--var", "REPORTS_PER_DAY:10", "--var", "REPORTS_PER_MONTH:10", "--var", "REPORTS_PER_WALLET_DAY:10"], {
     cwd: `${root}locker`,
     stdio: "ignore",
     detached: true,
@@ -212,10 +212,14 @@ test("a move-in bundle before its lease exists stays private, files must match, 
   assert.equal(posted.status, 200);
   const reports = (await call("GET", `/leases/${predicted}/reports`, { token: tt })).body as { reports: { status: string; hash: string }[]; left: number };
   assert.equal(reports.reports[0].status, "done");
-  assert.equal(reports.left, 1);
+  assert.equal(reports.left, 2);
   const findings = await call("GET", `/leases/${predicted}/bundles/${reports.reports[0].hash}/files/report/findings.json`, { token: tt });
   assert.equal(findings.status, 200);
-  // the per-lease cap (2 in this test): one more, then refused
+  // one report at a time across the site, then the per-lease cap (3 in this test)
+  assert.equal((await ask(tt)).status, 202);
+  assert.equal((await call("POST", `/leases/${predicted}/reports`, { token: lt, body: { moveIn: hash, moveOut: moveOutHash } })).status, 409);
+  const second = jobs.at(-1)!;
+  await fetch(`${LOCKER}/leases/${predicted}/reports/${second.id}/result`, { method: "POST", headers: { "x-quarters-secret": REPORT_SECRET, "content-type": "application/json" }, body: JSON.stringify({ status: "failed", error: "test" }) });
   assert.equal((await ask(tt)).status, 202);
   assert.equal((await ask(tt)).status, 429);
 });

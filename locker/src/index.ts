@@ -37,6 +37,7 @@ export interface Env {
   REPORTS_PER_LEASE?: string;
   REPORTS_PER_DAY?: string;
   REPORTS_PER_MONTH?: string;
+  REPORTS_PER_WALLET_DAY?: string;
 }
 
 const BUNDLES_PER_DAY = 50;
@@ -358,13 +359,30 @@ async function requestReport(env: Env, request: Request, lease: string): Promise
     day: `q:day:${now0.toISOString().slice(0, 10).replace(/-/g, "")}`,
     month: `q:month:${now0.toISOString().slice(0, 7).replace(/-/g, "")}`,
   };
-  const caps = { lease: Number(env.REPORTS_PER_LEASE ?? 5), day: Number(env.REPORTS_PER_DAY ?? 3), month: Number(env.REPORTS_PER_MONTH ?? 12) };
-  const counts = { lease: Number((await env.KV.get(keys.lease)) ?? 0), day: Number((await env.KV.get(keys.day)) ?? 0), month: Number((await env.KV.get(keys.month)) ?? 0) };
+  const walletKey = `q:wallet:${who}:${keys.day.slice(6)}`;
+  const caps = {
+    lease: Number(env.REPORTS_PER_LEASE ?? 2),
+    day: Number(env.REPORTS_PER_DAY ?? 1),
+    month: Number(env.REPORTS_PER_MONTH ?? 2),
+    wallet: Number(env.REPORTS_PER_WALLET_DAY ?? 1),
+  };
+  const counts = {
+    lease: Number((await env.KV.get(keys.lease)) ?? 0),
+    day: Number((await env.KV.get(keys.day)) ?? 0),
+    month: Number((await env.KV.get(keys.month)) ?? 0),
+    wallet: Number((await env.KV.get(walletKey)) ?? 0),
+  };
   if (counts.lease >= caps.lease) throw new HttpError(429, `This lease has had its ${caps.lease} AI reports.`);
+  if (counts.wallet >= caps.wallet) throw new HttpError(429, "This wallet has asked for its AI report for today. Try again tomorrow.");
   if (counts.day >= caps.day || counts.month >= caps.month) throw new HttpError(429, "Quarters has made as many AI reports as it can afford for now. Try again tomorrow.");
+  // One report at a time, across the whole site: the report service's credits come in small monthly amounts.
+  const running = await env.KV.get("q:running");
+  if (running && now() - Number(running) < JOB_TIMEOUT) throw new HttpError(409, "Another AI report is running. Try again in a few minutes.");
+  await env.KV.put("q:running", String(now()), { expirationTtl: JOB_TIMEOUT });
   await env.KV.put(keys.lease, String(counts.lease + 1));
   await env.KV.put(keys.day, String(counts.day + 1), { expirationTtl: 2 * 86400 });
   await env.KV.put(keys.month, String(counts.month + 1), { expirationTtl: 40 * 86400 });
+  await env.KV.put(walletKey, String(counts.wallet + 1), { expirationTtl: 2 * 86400 });
 
   const job: ReportJob = { id: crypto.randomUUID(), status: "running", requestedBy: who, moveIn, moveOut, createdAt: now() };
   await env.KV.put(`j:${lease}:${job.id}`, JSON.stringify(job));
@@ -381,7 +399,12 @@ async function requestReport(env: Env, request: Request, lease: string): Promise
   }
   if (!dispatched) {
     await env.KV.put(`j:${lease}:${job.id}`, JSON.stringify({ ...job, status: "failed", error: "The report service didn't start.", finishedAt: now() }));
-    await env.KV.put(keys.lease, String(counts.lease)); // not counted against the lease
+    // a dispatch that never started costs nothing: give the counts back and free the lock
+    await env.KV.put(keys.lease, String(counts.lease));
+    await env.KV.put(keys.day, String(counts.day), { expirationTtl: 2 * 86400 });
+    await env.KV.put(keys.month, String(counts.month), { expirationTtl: 40 * 86400 });
+    await env.KV.put(walletKey, String(counts.wallet), { expirationTtl: 2 * 86400 });
+    await env.KV.delete("q:running");
     throw new HttpError(502, "The report service didn't start. Try again in a minute.");
   }
   return json({ job }, 202);
@@ -399,7 +422,7 @@ async function listReports(env: Env, request: Request, lease: string): Promise<R
     if (job.status === "running" && now() - job.createdAt > JOB_TIMEOUT) jobs.push({ ...job, status: "failed", error: "The report took too long and was abandoned." });
     else jobs.push(job);
   }
-  const caps = Number(env.REPORTS_PER_LEASE ?? 5);
+  const caps = Number(env.REPORTS_PER_LEASE ?? 2);
   const used = Number((await env.KV.get(`q:lease:${lease}`)) ?? 0);
   return json({ lease, reports: jobs.sort((a, b) => b.createdAt - a.createdAt), left: Math.max(0, caps - used), available: Boolean(env.REPORT_URL && env.REPORT_SECRET) });
 }
@@ -416,6 +439,7 @@ async function reportResult(env: Env, request: Request, lease: string, id: strin
     | { status: "failed"; error: string }
     | null;
   if (!body) throw new HttpError(400, "The result isn't JSON.");
+  await env.KV.delete("q:running"); // the service has answered: the next report may start
   if (body.status === "failed") {
     const done = { ...job, status: "failed" as const, error: String(body.error).slice(0, 500), finishedAt: now() };
     await env.KV.put(key, JSON.stringify(done));

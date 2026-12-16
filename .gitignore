@@ -29,3 +29,6 @@ app/dist/
 locker/.dev.vars
 locker/.wrangler/
 app/.taste-skill/
+
+# Local Netlify folder
+.netlify

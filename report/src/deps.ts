@@ -29,10 +29,10 @@ export function lockerDeps(lockerUrl: string, secret: string) {
   };
 }
 
-/** At most MAX_EDGE px on the long edge, re-encoded as JPEG, which drops EXIF. */
-export async function prepareImage(bytes: Uint8Array): Promise<ImageInput> {
+/** At most `edge` px on the long edge (MAX_EDGE by default), re-encoded as JPEG, which drops EXIF. */
+export async function prepareImage(bytes: Uint8Array, edge = MAX_EDGE): Promise<ImageInput> {
   const img = await Jimp.read(Buffer.from(bytes));
-  if (img.width > MAX_EDGE || img.height > MAX_EDGE) img.scaleToFit({ w: MAX_EDGE, h: MAX_EDGE });
+  if (img.width > edge || img.height > edge) img.scaleToFit({ w: edge, h: edge });
   const out = await img.getBuffer("image/jpeg", { quality: 85 });
   return { mediaType: "image/jpeg", base64: Buffer.from(out).toString("base64") };
 }
@@ -63,4 +63,19 @@ export function timingSafeEqual(a: string, b: string): boolean {
 export function isJob(v: unknown): v is Job {
   const j = v as Job;
   return !!j && /^[a-z0-9-]{8,64}$/.test(j.id) && /^0x[0-9a-f]{40}$/.test(j.lease) && Number.isSafeInteger(j.chainId) && /^0x[0-9a-f]{64}$/.test(j.moveIn) && /^0x[0-9a-f]{64}$/.test(j.moveOut);
+}
+
+/** The guardrails from the environment, with the tight defaults chosen for the Free plan's 300 credits. */
+export function limitsFromEnv(env: Record<string, string | undefined>) {
+  const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : d);
+  const e = env.REPORT_EFFORT;
+  const effort: "low" | "medium" | "high" = e === "low" || e === "high" ? e : "medium";
+  return {
+    maxRooms: num(env.REPORT_MAX_ROOMS, 4),
+    maxImagesPerRoom: num(env.REPORT_MAX_IMAGES, 12),
+    maxUsd: num(env.REPORT_MAX_USD, 0.5),
+    maxTokens: num(env.REPORT_MAX_TOKENS, 8000),
+    effort,
+    edge: num(env.REPORT_MAX_EDGE, 1568),
+  };
 }
