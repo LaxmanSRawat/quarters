@@ -23,6 +23,8 @@ export interface Env {
   NETWORK: string;
   CHAIN_ID: string;
   RPC_URL: string;
+  /** A node that keeps every Sepolia log (Alchemy's free tier caps eth_getLogs at 10 blocks); unset: RPC_URL. */
+  LOGS_RPC_URL?: string;
   FACTORY: string;
   LENS: string;
   DEPLOY_BLOCK: string;
@@ -375,7 +377,7 @@ async function requestReport(env: Env, request: Request, lease: string): Promise
   if (counts.lease >= caps.lease) throw new HttpError(429, `This lease has had its ${caps.lease} AI reports.`);
   if (counts.wallet >= caps.wallet) throw new HttpError(429, "This wallet has asked for its AI report for today. Try again tomorrow.");
   if (counts.day >= caps.day || counts.month >= caps.month) throw new HttpError(429, "Quarters has made as many AI reports as it can afford for now. Try again tomorrow.");
-  // One report at a time, across the whole site: the report service's credits come in small monthly amounts.
+  // One report at a time, across the whole site, so spend stays predictable and a burst can't stack up.
   const running = await env.KV.get("q:running");
   if (running && now() - Number(running) < JOB_TIMEOUT) throw new HttpError(409, "Another AI report is running. Try again in a few minutes.");
   await env.KV.put("q:running", String(now()), { expirationTtl: JOB_TIMEOUT });
@@ -424,7 +426,7 @@ async function listReports(env: Env, request: Request, lease: string): Promise<R
   }
   const caps = Number(env.REPORTS_PER_LEASE ?? 2);
   const used = Number((await env.KV.get(`q:lease:${lease}`)) ?? 0);
-  return json({ lease, reports: jobs.sort((a, b) => b.createdAt - a.createdAt), left: Math.max(0, caps - used), available: Boolean(env.REPORT_URL && env.REPORT_SECRET) });
+  return json({ lease, reports: jobs.sort((a, b) => b.createdAt - a.createdAt), left: Math.max(0, caps - used), cap: caps, available: Boolean(env.REPORT_URL && env.REPORT_SECRET) });
 }
 
 /** The report function posts its result: the files become an ai-report bundle under the lease. */

@@ -2,8 +2,7 @@
 // It answers like a background function (202 at once, then works) and, unless REPORT_LIVE=1,
 // replays the sample model response for every room instead of calling Claude, so it costs
 // nothing. Settings: PORT (8899), LOCKER_URL (http://127.0.0.1:8787), REPORT_SECRET.
-// REPORT_LIVE=1 calls Claude with whatever credentials the environment holds; on Netlify's
-// Free plan the AI Gateway refuses calls from outside a deployed function.
+// REPORT_LIVE=1 calls Claude with CLAUDE_API_KEY, from the environment or the project's .env.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import type Anthropic from "@anthropic-ai/sdk";
@@ -22,6 +21,13 @@ const devVars = (() => {
 })();
 const secret = process.env.REPORT_SECRET ?? /^REPORT_SECRET=(.+)$/m.exec(devVars)?.[1] ?? "";
 const live = process.env.REPORT_LIVE === "1";
+// a live run reads the Claude API key from the project's .env unless the environment has one
+if (live && !process.env.CLAUDE_API_KEY) {
+  try {
+    const key = /^CLAUDE_API_KEY=(.+)$/m.exec(readFileSync(new URL("../../.env", import.meta.url), "utf8"))?.[1]?.trim();
+    if (key) process.env.CLAUDE_API_KEY = key;
+  } catch {}
+}
 const sample = readFileSync(new URL("../test/fixtures/kitchen-response.json", import.meta.url), "utf8");
 
 /** The sample response rewritten for whatever room and photos the request carries. */

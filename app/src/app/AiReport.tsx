@@ -3,7 +3,7 @@
 // Advisory only: a landlord can start a deduction draft from a finding, and still edits and
 // signs it; nothing is filed from here.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Sparkles, FileText } from "lucide-react";
 import { useWallet } from "./wallet.tsx";
 import { LOCKER_URL, cachedToken, getFile, listBundles, type BundleInfo } from "./locker.ts";
@@ -49,20 +49,29 @@ async function call<T>(path: string, token: string, init: RequestInit = {}): Pro
 export function AiReport({ lease, moveInHash, isLandlord, canDraft }: { lease: string; moveInHash: string; isLandlord: boolean; canDraft: boolean }) {
   const w = useWallet();
   const token = cachedToken(w.address);
-  const [state, setState] = useState<{ jobs: Job[]; left: number; available: boolean } | null>(null);
+  const [state, setState] = useState<{ jobs: Job[]; left: number; cap?: number; available: boolean } | null>(null);
   const [bundles, setBundles] = useState<BundleInfo[]>([]);
   const [report, setReport] = useState<{ job: Job; data: Report } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  // The job this page just started. The locker keeps jobs in Cloudflare KV, whose listings can
+  // lag a new key by up to a minute, so it is shown as running until the listing has it.
+  const started = useRef<Job | null>(null);
 
   useEffect(() => {
     if (!token) return;
     let live = true;
-    Promise.all([call<{ reports: Job[]; left: number; available: boolean }>(`/leases/${lease.toLowerCase()}/reports`, token), listBundles(lease, token)])
+    Promise.all([call<{ reports: Job[]; left: number; cap?: number; available: boolean }>(`/leases/${lease.toLowerCase()}/reports`, token), listBundles(lease, token)])
       .then(([r, b]) => {
         if (!live) return;
-        setState({ jobs: r.reports, left: r.left, available: r.available });
+        let jobs = r.reports;
+        const mine = started.current;
+        if (mine) {
+          if (jobs.some((j) => j.id === mine.id) || Date.now() / 1000 - mine.createdAt > 600) started.current = null;
+          else jobs = [mine, ...jobs];
+        }
+        setState({ jobs, left: r.left, cap: r.cap, available: r.available });
         setBundles(b);
       })
       .catch((e) => live && setError((e as Error).message));
@@ -104,7 +113,8 @@ export function AiReport({ lease, moveInHash, isLandlord, canDraft }: { lease: s
     setBusy(true);
     setError(null);
     try {
-      await call(`/leases/${lease.toLowerCase()}/reports`, token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ moveIn: moveInHash, moveOut: moveOut.hash }) });
+      const { job } = await call<{ job: Job }>(`/leases/${lease.toLowerCase()}/reports`, token, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ moveIn: moveInHash, moveOut: moveOut.hash }) });
+      started.current = job;
       setTick((n) => n + 1);
     } catch (e) {
       setError((e as Error).message);
@@ -137,7 +147,7 @@ export function AiReport({ lease, moveInHash, isLandlord, canDraft }: { lease: s
               <button className="q-btn q-btn--primary" onClick={() => void run()} disabled={busy || state.left === 0}>
                 {busy ? "Starting…" : "Run the AI report"}
               </button>
-              <span className="q-muted q-small">{state.left} of 5 reports left on this lease. The photos go to Anthropic's API.</span>
+              <span className="q-muted q-small">{state.cap ? `${state.left} of ${state.cap}` : state.left} report{(state.cap ?? state.left) === 1 ? "" : "s"} left on this lease. The photos go to Anthropic's API.</span>
             </div>
           )}
         </>

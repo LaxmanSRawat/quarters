@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type Anthropic from "@anthropic-ai/sdk";
-import { planRooms, buildRoomRequest, parseRoomResponse, MAX_IMAGES, MODEL, FALLBACK_BETA, SYSTEM_PROMPT, type Report } from "../src/core.ts";
+import { planRooms, buildRoomRequest, parseRoomResponse, imageKey, MAX_IMAGES, MODEL, FALLBACK_BETA, SYSTEM_PROMPT, type Report } from "../src/core.ts";
 import { runReport, type Deps, type ResultBody } from "../src/run.ts";
 
 const sample = JSON.parse(readFileSync(new URL("./fixtures/kitchen-response.json", import.meta.url), "utf8")) as Anthropic.Beta.BetaMessage;
@@ -21,7 +21,9 @@ test("rooms come from the move-out photos, paired by angle, matched pairs first,
 });
 
 test("each room is one request: the model, adaptive thinking, a cached system prompt, structured output, labelled images and the fallback", () => {
-  const images = new Map(["kitchen/1.jpg", "kitchen/2.jpg", "kitchen/3.jpg"].map((p) => [p, { mediaType: "image/jpeg" as const, base64: "AAAA" }]));
+  const images = new Map(
+    [["in", "kitchen/1.jpg"], ["in", "kitchen/2.jpg"], ["out", "kitchen/1.jpg"], ["out", "kitchen/2.jpg"], ["out", "kitchen/3.jpg"]].map(([w, p]) => [imageKey(w as "in" | "out", p), { mediaType: "image/jpeg" as const, base64: "AAAA" }]),
+  );
   const req = buildRoomRequest(kitchen, images, { fallbacks: true }) as Anthropic.Beta.MessageCreateParamsNonStreaming & { fallbacks?: string };
   assert.equal(req.model, MODEL);
   assert.deepEqual(req.thinking, { type: "adaptive" });
@@ -98,6 +100,24 @@ test("a job compares each room, writes findings.json and report.html, and posts 
   assert.deepEqual(out.summary, { rooms: 1, findings: 3, damage: 1 });
   assert.deepEqual(d.posted, [out]);
   assert.match(Buffer.from(out.files[1].base64, "base64").toString(), /<h2>kitchen<\/h2>/);
+});
+
+test("a move-in and a move-out photo with the same path are both sent, each from its own bundle", async () => {
+  // both bundles name the photo bedroom/1.jpg; the request must carry the move-in bytes, then the move-out bytes
+  let sent: Anthropic.Beta.MessageCreateParamsNonStreaming | undefined;
+  const d = deps({
+    getManifest: async () => ({ files: [{ path: "bedroom/1.jpg", type: "image/jpeg" }] }),
+    getFile: async (_l: string, hash: string) => new TextEncoder().encode(hash),
+    prepareImage: async (bytes: Uint8Array) => ({ mediaType: "image/jpeg" as const, base64: Buffer.from(bytes).toString("base64") }),
+    callClaude: async (params: Anthropic.Beta.MessageCreateParamsNonStreaming) => {
+      sent = params;
+      return sample;
+    },
+  });
+  await runReport({ id: "j5", lease: "0xabc", chainId: 31337, moveIn: "in-bundle", moveOut: "out-bundle" }, d);
+  const content = sent!.messages[0].content as Anthropic.Beta.BetaContentBlockParam[];
+  const images = content.filter((b): b is Anthropic.Beta.BetaImageBlockParam => b.type === "image").map((b) => Buffer.from((b.source as { data: string }).data, "base64").toString());
+  assert.deepEqual(images, ["in-bundle", "out-bundle"]);
 });
 
 test("a job fails cleanly, and says why, when every room fails", async () => {

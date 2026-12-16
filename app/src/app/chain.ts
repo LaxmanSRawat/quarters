@@ -2,7 +2,7 @@
 // Leases are found by scanning the factory, which is cheap at class scale (the plan's
 // "My leases" design); tenants aren't indexed in LeaseCreated.
 
-import { Contract, ZeroAddress, getCreateAddress, type ContractRunner, type EventLog, type Provider } from "ethers";
+import { Contract, JsonRpcProvider, ZeroAddress, getCreateAddress, type ContractRunner, type EventLog, type Provider } from "ethers";
 import lensAbi from "@quarters/shared/abi/LeaseLens.json";
 import factoryAbi from "@quarters/shared/abi/LeaseFactory.json";
 import escrowAbi from "@quarters/shared/abi/LeaseEscrow.json";
@@ -12,6 +12,29 @@ import { NETWORK } from "./config.ts";
 export const factoryAt = (runner: ContractRunner) => new Contract(NETWORK.deployment.contracts.LeaseFactory, factoryAbi, runner);
 export const lensAt = (runner: ContractRunner) => new Contract(NETWORK.deployment.contracts.LeaseLens, lensAbi, runner);
 export const leaseAt = (address: string, runner: ContractRunner) => new Contract(address, escrowAbi, runner);
+
+const logReaders = NETWORK.logRpcUrls.map((url) => new JsonRpcProvider(url, NETWORK.chainId, { staticNetwork: true }));
+
+/**
+ * Run a log query on each log node in turn (see LOG_RPCS), then on `reader`; the first answer
+ * wins. The history node rate-limits eth_getLogs in bursts ("rate-limit exceeded", -32005), as
+ * the live run found when it opened several pages a minute, so each round is tried again after
+ * a pause before giving up.
+ */
+export async function viaLogNode<T>(reader: Provider, read: (p: Provider) => Promise<T>, pauses = [1500, 4000]): Promise<T> {
+  let last: unknown;
+  for (let round = 0; round <= pauses.length; round++) {
+    if (round > 0) await new Promise((r) => setTimeout(r, pauses[round - 1]));
+    for (const p of [...logReaders, reader]) {
+      try {
+        return await read(p);
+      } catch (e) {
+        last = e;
+      }
+    }
+  }
+  throw last;
+}
 
 export type Role = "landlord" | "roommate" | "mediator" | "incoming";
 
@@ -89,16 +112,19 @@ const SKIP = new Set(["Transfer", "Approval", "Initialized", "DeductionCharged"]
 /** The lease's public record: its creation plus every event it emitted, oldest first, with dates. */
 export async function loadRecord(reader: Provider, address: string, leaseId: bigint): Promise<RecordItem[]> {
   const from = NETWORK.deployment.deployBlock ?? 0;
-  const lease = leaseAt(address, reader);
-  const factory = factoryAt(reader);
-  const [own, created] = await Promise.all([
-    lease.queryFilter("*", from),
-    factory.queryFilter(factory.filters.LeaseCreated(leaseId), from),
-  ]);
-  const logs = [...created, ...own].filter((l): l is EventLog => "eventName" in l && !SKIP.has((l as EventLog).eventName));
-  const blocks = [...new Set(logs.map((l) => l.blockNumber))];
-  const times = new Map<number, number>();
-  await Promise.all(blocks.map(async (b) => times.set(b, (await reader.getBlock(b))?.timestamp ?? 0)));
+  const { logs, times } = await viaLogNode(reader, async (p) => {
+    const lease = leaseAt(address, p);
+    const factory = factoryAt(p);
+    const [own, created] = await Promise.all([
+      lease.queryFilter("*", from),
+      factory.queryFilter(factory.filters.LeaseCreated(leaseId), from),
+    ]);
+    const logs = [...created, ...own].filter((l): l is EventLog => "eventName" in l && !SKIP.has((l as EventLog).eventName));
+    const blocks = [...new Set(logs.map((l) => l.blockNumber))];
+    const times = new Map<number, number>();
+    await Promise.all(blocks.map(async (b) => times.set(b, (await p.getBlock(b))?.timestamp ?? 0)));
+    return { logs, times };
+  });
   return logs
     .map((l) => ({
       name: l.eventName,
@@ -113,11 +139,10 @@ export async function loadRecord(reader: Provider, address: string, leaseId: big
 /** Every move-out deduction with its text (DeductionFiled) and each slot's part (DeductionCharged). */
 export async function loadDeductions(reader: Provider, address: string, slots: number) {
   const from = NETWORK.deployment.deployBlock ?? 0;
-  const lease = leaseAt(address, reader);
-  const [filed, charged] = await Promise.all([
-    lease.queryFilter(lease.filters.DeductionFiled(), from),
-    lease.queryFilter(lease.filters.DeductionCharged(), from),
-  ]);
+  const [filed, charged] = await viaLogNode(reader, (p) => {
+    const lease = leaseAt(address, p);
+    return Promise.all([lease.queryFilter(lease.filters.DeductionFiled(), from), lease.queryFilter(lease.filters.DeductionCharged(), from)]);
+  });
   return (filed as EventLog[])
     .map((f) => {
       const id = Number(f.args.id);

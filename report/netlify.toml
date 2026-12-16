@@ -1,9 +1,11 @@
 # The AI damage report on Netlify (sprint 6 T8): only a background function, no site.
 # Environment (set in Netlify, never committed): REPORT_SECRET (shared with the locker),
-# LOCKER_URL. AI Gateway supplies the Anthropic credentials.
+# LOCKER_URL, CLAUDE_API_KEY (the Claude API key; reports bypass Netlify's AI Gateway).
 [build]
   publish = "public"
   command = ""
 
 [functions]
+  # named, or `netlify deploy` can publish without the function (it did on 2026-12-16)
+  directory = "netlify/functions"
   node_bundler = "esbuild"

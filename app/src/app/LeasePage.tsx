@@ -226,6 +226,7 @@ export function LeasePage({ address }: { address: string }) {
   const title = placeName(details ? known!.file : null, `Lease ${t.leaseId}`);
   const created = Array.isArray(shown.record) ? shown.record.find((r) => r.name === "LeaseCreated") : undefined;
   const started = Array.isArray(shown.record) ? shown.record.find((r) => r.name === "LeaseActivated") : undefined;
+  const settled = Array.isArray(shown.record) ? shown.record.find((r) => r.name === "LeaseSettled") : undefined;
   const paidCount = shown.base.tenants.filter((x) => x.paid).length;
   // the shares paid in, not fundedAmount, which also counts amounts held for the mediator
   const paidTotal = shown.base.tenants.reduce((sum, x) => (x.paid ? sum + x.share : sum), 0n);
@@ -368,7 +369,7 @@ export function LeasePage({ address }: { address: string }) {
               <div className="q-card__head">
                 <h2 id="photos-h" className="q-h3">Move-in photos</h2>
                 <p className="q-muted">
-                  {photoPaths(moveIn.manifest).length} photos the landlord recorded before anyone paid.{" "}
+                  {photoPaths(moveIn.manifest).length} photo{photoPaths(moveIn.manifest).length === 1 ? "" : "s"} the landlord recorded before anyone paid.{" "}
                   {t.fundedAmount === 0n && Number(t.state) === 0 ? "Each roommate confirms they match before paying." : "Each roommate confirmed them by paying."}
                 </p>
               </div>
@@ -455,11 +456,13 @@ export function LeasePage({ address }: { address: string }) {
             <ol className="q-stages">
               {LEASE_STATES.filter((s) => s.key !== "cancelled").map((s, i) => {
                 const now = Number(t.state);
-                const cls = now === 4 ? "" : i < now ? "is-done" : i === now ? "is-now" : "";
+                // Closed is the last stage: once there, it is done, not in progress
+                const cls = now === 4 ? "" : i < now || (now === 3 && i === 3) ? "is-done" : i === now ? "is-now" : "";
                 const when =
                   s.key === "funding" ? `Created ${created ? fmtDate(created.time) : "…"}; everyone pays by ${fmtDate(t.fundingDeadline)}`
                   : s.key === "active" ? (started ? `Started ${fmtDate(started.time)}` : "Starts when every share is paid")
                   : s.key === "vacated" ? (Number(t.vacatedAt) ? `Moved out ${fmtDate(t.vacatedAt)}; deductions close ${fmtDate(t.deductionsCloseAt)}` : `The lease ends ${fmtDate(t.leaseEnd)}`)
+                  : now === 3 ? (settled ? `Closed ${fmtDate(settled.time)}; everything has been paid out` : "Everything has been paid out")
                   : Number(t.disputesCloseAt) ? `Disputes close ${fmtDate(t.disputesCloseAt)}` : "After move-out, deductions and any disputes";
                 return (
                   <li key={s.key} className={cls}>
@@ -646,13 +649,20 @@ function RoleView(props: {
             <Redeem address={props.address} amount={terms.myRedeemable} onChanged={props.onChanged} />
           </div>
         )}
-        {state === 3 && (
-          <p className="q-next">
-            {terms.myRedeemable > 0n
-              ? `Closed. ${formatUsd(terms.myRedeemable)} can still be taken back.`
-              : `Closed. The share came back, less ${formatUsd(terms.myDeducted)} in deductions.`}
-          </p>
-        )}
+        {state === 3 && (() => {
+          // what the mediator gave back of this roommate's disputed deductions (kind 0), so "less $X" is what was really kept
+          const returned = base.disputes
+            .filter((d) => d.kind === 0 && d.status !== 0 && !!props.perspective && sameAddress(d.tenant, props.perspective))
+            .reduce((sum, d) => sum + d.toTenant, 0n);
+          const kept = terms.myDeducted > returned ? terms.myDeducted - returned : 0n;
+          return (
+            <p className="q-next">
+              {terms.myRedeemable > 0n
+                ? `Closed. ${formatUsd(terms.myRedeemable)} can still be taken back.`
+                : `Closed. The share came back${kept > 0n ? `, less ${formatUsd(kept)} in deductions` : " in full"}${returned > 0n ? `, after the mediator returned ${formatUsd(returned)} of the ${formatUsd(terms.myDeducted)} deducted` : ""}.`}
+            </p>
+          );
+        })()}
       </section>
     );
   }

@@ -36,6 +36,7 @@ export async function browser(name) {
   let seq = 0;
   const pending = new Map();
   const logs = [];
+  const listeners = [];
   const send = (method, params = {}) => new Promise((resolve, reject) => {
     const id = ++seq;
     pending.set(id, (msg) => (msg.error ? reject(new Error(`${method}: ${msg.error.message}`)) : resolve(msg.result)));
@@ -46,6 +47,7 @@ export async function browser(name) {
     if (msg.id && pending.has(msg.id)) { pending.get(msg.id)(msg); pending.delete(msg.id); }
     if (msg.method === "Page.javascriptDialogOpening") send("Page.handleJavaScriptDialog", { accept: true });
     if (msg.method === "Runtime.exceptionThrown") logs.push(msg.params.exceptionDetails.exception?.description ?? "exception");
+    for (const fn of listeners) fn(msg);
   });
   await send("Page.enable");
   await send("Runtime.enable");
@@ -57,6 +59,9 @@ export async function browser(name) {
   };
   const text = () => evaluate("document.body.innerText");
   const b = {
+    /** Raw DevTools access, for the live run's injected wallet. */
+    send,
+    on(fn) { listeners.push(fn); },
     evaluate,
     text,
     logs,

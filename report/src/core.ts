@@ -126,12 +126,20 @@ export function planRooms(moveInPaths: string[], moveOutPaths: string[], maxImag
   });
 }
 
+/**
+ * The key of a photo in a room's image map. Move-in and move-out photos of the same angle
+ * usually share a path (bedroom/1.jpg in both bundles), so the key says which bundle it is
+ * from; keyed by path alone, the move-out photo replaced the move-in one and the model was
+ * shown the same photo twice (found by the live run, 2026-12-16).
+ */
+export const imageKey = (when: "in" | "out", path: string) => `${when}:${path}`;
+
 export interface ImageInput {
   mediaType: "image/jpeg" | "image/png" | "image/webp";
   base64: string;
 }
 
-/** One request per room: each photo labelled with its bundle path, move-in before move-out. */
+/** One request per room: each photo labelled with its bundle path, move-in before move-out. `images` is keyed by imageKey. */
 export function buildRoomRequest(
   plan: RoomPlan,
   images: Map<string, ImageInput>,
@@ -149,7 +157,7 @@ export function buildRoomRequest(
         content.push({ type: "text", text: `${when} photo for angle "${p.angle}": none.` });
         continue;
       }
-      const img = images.get(path);
+      const img = images.get(imageKey(when === "Move-in" ? "in" : "out", path));
       if (!img) throw new Error(`missing image ${path}`);
       content.push({ type: "text", text: `${when} photo: ${path}` });
       content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.base64 } });

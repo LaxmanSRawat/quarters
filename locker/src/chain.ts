@@ -55,10 +55,14 @@ export async function rolesFor(env: Env, lease: string, account: string, fresh =
   if (!isCurrentParty(roles) && account !== ZeroAddress) {
     const topic = zeroPadValue(account, 32);
     const from = Number(env.DEPLOY_BLOCK || 0);
-    const [swapped, walked] = await Promise.all([
-      p.getLogs({ address: lease, fromBlock: from, topics: [id("SwapCompleted(uint256,address,address,uint256,uint256)"), null, topic] }),
-      p.getLogs({ address: lease, fromBlock: from, topics: [id("TenantWithdrew(address,uint256,uint256)"), topic] }),
-    ]);
+    const read = (q: JsonRpcProvider) =>
+      Promise.all([
+        q.getLogs({ address: lease, fromBlock: from, topics: [id("SwapCompleted(uint256,address,address,uint256,uint256)"), null, topic] }),
+        q.getLogs({ address: lease, fromBlock: from, topics: [id("TenantWithdrew(address,uint256,uint256)"), topic] }),
+      ]);
+    // Logs from the history node first (LOGS_RPC_URL), then RPC_URL.
+    const logs = env.LOGS_RPC_URL ? new JsonRpcProvider(env.LOGS_RPC_URL, Number(env.CHAIN_ID), { staticNetwork: true, batchMaxCount: 1, cacheTimeout: -1 }) : null;
+    const [swapped, walked] = logs ? await read(logs).catch(() => read(p)) : await read(p);
     roles.former = swapped.length > 0 || walked.length > 0;
   }
   cache.set(key, { at: Date.now(), roles });

@@ -3,7 +3,7 @@
 // world comes in as `deps`, so tests run it with a recorded model response.
 
 import type Anthropic from "@anthropic-ai/sdk";
-import { planRooms, buildRoomRequest, parseRoomResponse, reportFiles, costUsd, ADVISORY, MODEL, MAX_IMAGES, type ImageInput, type Report, type RoomReport } from "./core.ts";
+import { planRooms, buildRoomRequest, parseRoomResponse, reportFiles, costUsd, imageKey, ADVISORY, MODEL, MAX_IMAGES, type ImageInput, type Report, type RoomReport } from "./core.ts";
 
 export interface Job {
   id: string;
@@ -62,8 +62,8 @@ export async function runReport(job: Job, deps: Deps): Promise<ResultBody> {
         try {
           const images = new Map<string, ImageInput>();
           for (const p of plan.pairs) {
-            if (p.moveIn) images.set(p.moveIn, await deps.prepareImage(await deps.getFile(job.lease, job.moveIn, p.moveIn)));
-            if (p.moveOut) images.set(p.moveOut, await deps.prepareImage(await deps.getFile(job.lease, job.moveOut, p.moveOut)));
+            if (p.moveIn) images.set(imageKey("in", p.moveIn), await deps.prepareImage(await deps.getFile(job.lease, job.moveIn, p.moveIn)));
+            if (p.moveOut) images.set(imageKey("out", p.moveOut), await deps.prepareImage(await deps.getFile(job.lease, job.moveOut, p.moveOut)));
           }
           // Stop before a room that could take the report over its budget.
           if (spent + worstCaseUsd(images.size, limits.maxTokens) > limits.maxUsd) {

@@ -13,6 +13,8 @@ const vars = {
   NETWORK: "local",
   CHAIN_ID: String(d.chainId ?? 31337),
   RPC_URL: "http://127.0.0.1:8545",
+  // empty: read logs from the local chain too, not the Sepolia history node in wrangler.toml
+  LOGS_RPC_URL: "",
   FACTORY: d.contracts.LeaseFactory,
   LENS: d.contracts.LeaseLens,
   DEPLOY_BLOCK: String(d.deployBlock ?? 0),

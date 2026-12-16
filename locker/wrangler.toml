@@ -15,16 +15,19 @@ CHAIN_ID = "11155111"
 FACTORY = "0x1e580C9f0CeBcEC1FE68c2f52636D2556C986162"
 LENS = "0x962517EB6a20b691E258c7496F8d7c83a2e5bCE7"
 DEPLOY_BLOCK = "12330814"
+# Former roommates are found from the lease's logs; Alchemy's free tier caps eth_getLogs at 10 blocks.
+LOGS_RPC_URL = "https://rpc.sepolia.ethpandaops.io"
 SAMPLE_LEASE = "0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609"
 ALLOWED_ORIGINS = "https://quarters.pages.dev,http://localhost:5173,http://localhost:5174"
 # The AI damage report (T8). REPORT_SECRET is a Worker secret shared with the Netlify function.
-# Tight caps for Netlify's Free plan (300 credits a month, a report about 55-90 credits): an
-# empty REPORT_URL turns reports off.
+# Reports are billed to the project's Claude API key ($25 of credit until 2026-12-21). A report
+# costs a few cents and at most $0.50 (the function's ceiling), so even 30 a month stay under
+# $15. An empty REPORT_URL turns reports off.
 REPORT_URL = "https://quarters-report.netlify.app/.netlify/functions/damage-report-background"
-REPORTS_PER_LEASE = "2"
-REPORTS_PER_DAY = "1"
-REPORTS_PER_MONTH = "2"
-REPORTS_PER_WALLET_DAY = "1"
+REPORTS_PER_LEASE = "3"
+REPORTS_PER_DAY = "10"
+REPORTS_PER_MONTH = "30"
+REPORTS_PER_WALLET_DAY = "3"
 
 [[r2_buckets]]
 binding = "FILES"
