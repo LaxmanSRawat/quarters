@@ -17,6 +17,11 @@ LENS = "0x962517EB6a20b691E258c7496F8d7c83a2e5bCE7"
 DEPLOY_BLOCK = "12330814"
 SAMPLE_LEASE = "0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609"
 ALLOWED_ORIGINS = "https://quarters.pages.dev,http://localhost:5173,http://localhost:5174"
+# The AI damage report (T8). REPORT_SECRET is a Worker secret shared with the Netlify function.
+REPORT_URL = ""
+REPORTS_PER_LEASE = "5"
+REPORTS_PER_DAY = "3"
+REPORTS_PER_MONTH = "12"
 
 [[r2_buckets]]
 binding = "FILES"

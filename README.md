@@ -47,6 +47,9 @@ npm run app:dev       # http://localhost:5173/ (homepage) and /app/ (dashboard),
 VITE_NETWORK=local npm run app:dev   # against npm run node + deploy:local
 npm test -w app       # Vitest for app/
 npm run app:build     # static build in app/dist
+npm run e2e           # the whole click-through suite on a fresh local stack (chain, locker, report stand-in, app); `-- --up` only starts the stack
+npm run report:test   # the AI damage report's tests (sample model response, no model calls)
+npm run report:dev    # a local stand-in for the report function on :8899 (sample responses; REPORT_LIVE=1 calls Claude)
 npm run e2e:tenant    # click-through test of the tenant flows on the local chain (setup in scripts/e2e/tenant-flow.mjs)
 npm run e2e:landlord  # the landlord, mediator and admin flows with the locker (setup in scripts/e2e/landlord-flow.mjs)
 npm run locker:dev    # the evidence locker (Cloudflare Worker, local R2 and KV) on :8787, against the local chain

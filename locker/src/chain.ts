@@ -18,13 +18,14 @@ export interface Roles {
 }
 
 const cache = new Map<string, { at: number; roles: Roles }>();
-let provider: { url: string; p: JsonRpcProvider } | null = null;
-
+/**
+ * A provider for this request only. Workers forbid one request from waiting on another's I/O,
+ * and a shared ethers provider would hand concurrent requests the same in-flight call (its
+ * short result cache), which the runtime cancels as a hung request. The role cache below
+ * holds plain values, which is allowed.
+ */
 function rpc(env: Env): JsonRpcProvider {
-  if (!provider || provider.url !== env.RPC_URL) {
-    provider = { url: env.RPC_URL, p: new JsonRpcProvider(env.RPC_URL, Number(env.CHAIN_ID), { staticNetwork: true, batchMaxCount: 1 }) };
-  }
-  return provider.p;
+  return new JsonRpcProvider(env.RPC_URL, Number(env.CHAIN_ID), { staticNetwork: true, batchMaxCount: 1, cacheTimeout: -1 });
 }
 
 export const isCurrentParty = (r: Roles) => r.landlord || r.mediator || r.tenant || r.incoming;

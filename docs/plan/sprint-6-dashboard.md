@@ -218,8 +218,25 @@ The dashboard (T1–T5) is usable on its own, and so is the locker (T6–T7), so
   - Found and fixed: the locker let browsers cache files for 5 minutes, so on a shared computer one person's lease file could be shown to the next person without a sign-in. Files are now `no-store`, the app never caches locker responses, and the locker test checks the header.
   - T5 as built: move-in photos and report, fill an open slot, approve or turn down a hand-over, claims with evidence, close claims, mark moved out, deductions with the split preview and evidence, close deductions, collect, the mediator's decision form, and the factory owner's pause.
   - Found by the tests and fixed: the locker cached "not a lease yet" for a minute, which marked photos uploaded right after creation as pending; it no longer caches that answer, and uploads read roles fresh.
-- [ ] **T8 AI damage report (US-29).** The report endpoint, per-room requests to `claude-sonnet-5-5` with structured outputs, resizing, quotas and the spending cap, the report bundle, and the review screen with the draft-deduction and draft-dispute buttons. Tests use a recorded response. A short manual eval on 2–3 rooms with staged damage, with your approval and an agreed budget.
-- [ ] **T9 End-to-end tests and a local demo.** Playwright runs the main flows: create, fund, swap with a disputed claim, move-out with a deduction, dispute, ruling. A seed script loads sample photos into a local locker.
+- [~] **T8 AI damage report (US-29).** The report endpoint, per-room requests to `claude-sonnet-5-5` with structured outputs, resizing, quotas and the spending cap, the report bundle, and the review screen with the draft-deduction and draft-dispute buttons. Tests use a recorded response. A short manual eval on 2–3 rooms with staged damage, with your approval and an agreed budget.
+  - Built 2026-12-15 (`report/`, the locker's `/reports` routes, the lease page's "AI damage report" card):
+    - **The model call:** one `claude-sonnet-5-5` request per room, with adaptive thinking at the default effort, the fixed system prompt cached, and structured output against a JSON schema that the code checks again. Wear loses any cost, cost ranges are put in order, and references to photos that weren't sent are dropped. The server-side refusal fallback is on (`fallbacks: "default"`), with one retry without it if the gateway refuses the parameter.
+    - **Photos:** resized to at most 2,576 px with jimp, which re-encodes them and so drops EXIF. jimp is pure JavaScript, so a deploy from the Mac runs on Netlify's Linux.
+    - **Caps:** the locker checks the caller and the caps (5 reports per lease, 3 a day, 12 a month, all settable), then hands the job to the report function with a shared secret. The function reads the photos with that secret and posts `report/findings.json` and `report/report.html` back, which the locker stores as an `ai-report` bundle.
+    - **In the app:** a confirmation that the photos go to Anthropic, polling while it runs, findings by room with photo thumbnails, and a printable page; the landlord can start a deduction draft from a damage finding.
+  - **Tested without model calls:**
+    - `npm run report:test` (5 tests) runs against a sample response written by hand in the API's shape (`report/test/fixtures/`).
+    - The locker test covers requests, refusals, the secret and the caps.
+    - `npm run e2e:landlord` runs a report through the local stand-in (`npm run report:dev`, which replays the sample).
+  - **Still to do:** deploy the function to Netlify, then a short live eval on 2–3 rooms with your approval and a credit budget. The first live response then replaces the hand-written sample.
+  - **Not built:** a roommate starting a dispute from a finding. The roommate reads the findings and writes their own dispute.
+- [x] **T9 End-to-end tests and a local demo.** Playwright runs the main flows: create, fund, swap with a disputed claim, move-out with a deduction, dispute, ruling. A seed script loads sample photos into a local locker.
+  - Done 2026-12-15:
+    - **The runner:** `npm run e2e` starts a fresh chain, the locker, the AI report stand-in and the app, runs both click-throughs (tenant: 14 steps; landlord, mediator, admin with the locker and the AI report: 14 steps), and stops everything. `npm run e2e -- --up` only starts the stack, for a local demo.
+    - **Playwright** was replaced by a small DevTools-protocol driver (`scripts/e2e/lib.mjs`) that needs no new dependency and no browser download. The dev wallet signs with the local chain's test accounts, standing in for the EIP-1193 shim in the plan.
+    - **The demo data:** the landlord run leaves a lease with photos, a hand-over, a deduction, a dispute and an AI report, so a separate seed script isn't needed.
+  - **Found by the suite and fixed:**
+    - **A hung locker request:** a shared ethers provider let one locker request wait on another's in-flight RPC call, which Workers cancel as a hung request (a 500). The locker now creates a provider per request (live Worker redeployed).
 - [~] **T10 Hosting.** Once you approve pushing the repo: deploy the front end and the locker server, set the secrets and CORS, point the app at the sprint 5 Sepolia set, and smoke-test with the two MetaMask tenants and the arbitrator.
   - Done 2026-12-15, on Cloudflare free tiers:
     - **The app** at https://quarters.pages.dev, with security headers in `app/public/_headers`. Deploy: `npm run app:deploy`.

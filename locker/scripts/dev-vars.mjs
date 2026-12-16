@@ -18,6 +18,9 @@ const vars = {
   DEPLOY_BLOCK: String(d.deployBlock ?? 0),
   SAMPLE_LEASE: d.sampleLease?.address ?? "",
   TOKEN_SECRET: randomBytes(32).toString("hex"),
+  // the local report server (npm run report:dev) reads the same secret from this file
+  REPORT_URL: "http://127.0.0.1:8899",
+  REPORT_SECRET: randomBytes(32).toString("hex"),
 };
 writeFileSync(new URL("../.dev.vars", import.meta.url), Object.entries(vars).map(([k, v]) => `${k}=${v}`).join("\n") + "\n");
 console.log(`locker/.dev.vars written for chain ${vars.CHAIN_ID} (factory ${vars.FACTORY})`);

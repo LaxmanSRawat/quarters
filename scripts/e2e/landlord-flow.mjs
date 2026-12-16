@@ -2,6 +2,7 @@
 // evidence locker (T6) on the local chain, through the app's dev wallet.
 //   npm run node; npm run deploy:local && npm run export:abi
 //   npm run locker:dev                                                     # the locker on :8787
+//   npm run report:dev                                                     # the AI report stand-in on :8899 (sample responses)
 //   cd app && VITE_NETWORK=local npx vite --port 5174 --strictPort --bypass-lock
 //   npm run e2e:landlord
 import { tmpdir } from "node:os";
@@ -121,11 +122,24 @@ await runSteps("landlord", async (step) => {
     await b.fill(".q-actform--wide input:not([type=file]):not([type=checkbox])", "Kitchen, replace cracked drawer front");
     await b.fill(".q-actform--wide .q-money input", "90");
     await b.waitText("pays $45.00");
+    await b.fill(".q-actform--wide .q-picker input:not([type=file])", "Kitchen");
     await b.setFiles(".q-actform--wide .q-picker input[type=file]", [fakeJpeg(photos, "drawer.jpg", 4)]);
-    await b.waitText("room/1.jpg");
+    await b.waitText("kitchen/1.jpg");
     await b.click("File the deduction");
     await b.waitText("Deduction: Kitchen, replace cracked drawer front", 40000);
     await b.shot("04-deduction");
+  });
+  await step("the landlord runs the AI damage report and starts a deduction from a finding", async () => {
+    await open(lease, LANDLORD);
+    await b.waitText("Run the AI report");
+    await b.click("Run the AI report");
+    await b.waitText("Advisory only", 90000);
+    await b.waitText("Damage");
+    await b.click("Start a deduction from this");
+    await sleep(500);
+    const drafted = await b.evaluate(`document.querySelector(".q-actform--wide input:not([type=file]):not([type=checkbox])").value`);
+    if (!/kitchen/i.test(drafted)) throw new Error(`the deduction draft wasn't filled from the finding: "${drafted}"`);
+    await b.shot("05a-ai-report");
   });
   await step("roommate 1 disputes their $45, with a photo", async () => {
     await open(lease, T1);

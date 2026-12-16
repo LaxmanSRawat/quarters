@@ -28,6 +28,7 @@ import { snapshot, STAGES, type Base, type Stage, type Terms, type Tenant, type 
 import { prefillCreate } from "./CreateLease.tsx";
 import { PayShare, WalkAway, HandOn, SwapControls, CompleteSwap, DisputeLine, Redeem, ReleaseDispute } from "./TenantActions.tsx";
 import { LandlordActions, MediatorActions } from "./LandlordActions.tsx";
+import { AiReport } from "./AiReport.tsx";
 import { PhotoGrid, leaseFileFromLocker, photoPaths, EvidenceList } from "./Evidence.tsx";
 import { lockerOn, cachedToken, signIn } from "./locker.ts";
 import type { Manifest } from "@quarters/shared";
@@ -409,6 +410,10 @@ export function LeasePage({ address }: { address: string }) {
               </tbody>
             </table>
           </section>
+
+          {stage === "live" && lockerOn && role && !viewingOther && Number(t.state) >= 2 && recorded && (
+            <AiReport lease={address} moveInHash={recorded} isLandlord={role === "landlord"} canDraft={Number(t.state) === 2 && nowSec() < Number(t.deductionsCloseAt)} />
+          )}
 
           {Array.isArray(shown.record) && stage === "live" && (
             <EvidenceList lease={address} record={shown.record} moveInHash={recorded ?? ""} token={lockerToken} nameOf={nameOf} lockerOn={lockerOn} />

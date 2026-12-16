@@ -5,6 +5,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -37,14 +38,24 @@ const mediator = account(14);
 const stranger = account(15);
 const deployment = chainUp ? JSON.parse(readFileSync(`${root}shared/deployments/local.json`, "utf8")) : null;
 
+const REPORT_SECRET = "test-report-secret-0123456789";
+const jobs: { id: string; lease: string; moveIn: string; moveOut: string; secret: string }[] = [];
+// A stand-in for the report function: it records the job and answers 202, like a background function.
+const reportStub: Server = createServer(async (req, res) => {
+  let raw = "";
+  for await (const c of req) raw += c;
+  jobs.push({ ...JSON.parse(raw), secret: String(req.headers["x-quarters-secret"]) });
+  res.writeHead(202).end();
+});
 let worker: ChildProcess | null = null;
 let store = "";
 
 before(async () => {
   if (skip) return;
+  await new Promise<void>((r) => reportStub.listen(8897, "127.0.0.1", r));
   execFileSync("node", ["scripts/dev-vars.mjs"], { cwd: `${root}locker` });
   store = mkdtempSync(`${tmpdir()}/quarters-locker-`);
-  worker = spawn("npx", ["wrangler", "dev", "--port", "8788", "--ip", "127.0.0.1", "--persist-to", store, "--var", `ALLOWED_ORIGINS:${ORIGIN}`, "--var", "ROLE_CACHE_SECONDS:0"], {
+  worker = spawn("npx", ["wrangler", "dev", "--port", "8788", "--ip", "127.0.0.1", "--persist-to", store, "--var", `ALLOWED_ORIGINS:${ORIGIN}`, "--var", "ROLE_CACHE_SECONDS:0", "--var", `REPORT_URL:http://127.0.0.1:8897`, "--var", `REPORT_SECRET:${REPORT_SECRET}`, "--var", "REPORTS_PER_LEASE:2"], {
     cwd: `${root}locker`,
     stdio: "ignore",
     detached: true,
@@ -58,6 +69,7 @@ before(async () => {
 });
 
 after(() => {
+  reportStub.close();
   if (worker?.pid) process.kill(-worker.pid, "SIGTERM");
   if (store) rmSync(store, { recursive: true, force: true });
 });
@@ -180,6 +192,32 @@ test("a move-in bundle before its lease exists stays private, files must match, 
   // but a roommate can still add evidence of another kind
   const moveOut = await buildManifest({ chainId: 31337, lease: predicted, kind: "move-out", uploader: t1.address, createdAt: 3, files: [{ path: "hall/3.jpg", bytes: jpeg(5) }] });
   assert.equal((await call("POST", `/leases/${predicted}/bundles`, { token: tt, body: moveOut })).status, 201);
+  const moveOutHash = await manifestHash(moveOut);
+
+  // the AI report: not before the photos are uploaded, then a request goes to the report service
+  const ask = (token: string) => call("POST", `/leases/${predicted}/reports`, { token, body: { moveIn: hash, moveOut: moveOutHash } });
+  assert.equal((await ask(tt)).status, 409);
+  assert.equal((await call("PUT", `/leases/${predicted}/bundles/${moveOutHash}/files/hall/3.jpg`, { token: tt, bytes: jpeg(5) })).status, 201);
+  assert.equal((await ask(st)).status, 403);
+  const started = await ask(tt);
+  assert.equal(started.status, 202, JSON.stringify(started.body));
+  const job = jobs.at(-1)!;
+  assert.deepEqual([job.lease, job.moveIn, job.moveOut, job.secret], [predicted, hash, moveOutHash, REPORT_SECRET]);
+  // the service reads the photos with the secret, and only it may post a result
+  const asService = await fetch(`${LOCKER}/leases/${predicted}/bundles/${hash}/manifest`, { headers: { "x-quarters-secret": REPORT_SECRET } });
+  assert.equal(asService.status, 200);
+  const result = { status: "done", summary: { rooms: 1, findings: 1, damage: 1 }, files: [{ path: "report/findings.json", base64: Buffer.from('{"rooms":[]}').toString("base64") }] };
+  assert.equal((await call("POST", `/leases/${predicted}/reports/${job.id}/result`, { token: tt, body: result })).status, 403);
+  const posted = await fetch(`${LOCKER}/leases/${predicted}/reports/${job.id}/result`, { method: "POST", headers: { "x-quarters-secret": REPORT_SECRET, "content-type": "application/json" }, body: JSON.stringify(result) });
+  assert.equal(posted.status, 200);
+  const reports = (await call("GET", `/leases/${predicted}/reports`, { token: tt })).body as { reports: { status: string; hash: string }[]; left: number };
+  assert.equal(reports.reports[0].status, "done");
+  assert.equal(reports.left, 1);
+  const findings = await call("GET", `/leases/${predicted}/bundles/${reports.reports[0].hash}/files/report/findings.json`, { token: tt });
+  assert.equal(findings.status, 200);
+  // the per-lease cap (2 in this test): one more, then refused
+  assert.equal((await ask(tt)).status, 202);
+  assert.equal((await ask(tt)).status, 429);
 });
 
 test("the sample lease is readable without signing in", { skip }, async () => {

@@ -8,9 +8,11 @@
 //           p:<lease>:<hash>          a move-in bundle uploaded before its lease existed
 //           r:<address>:<yyyymmdd>    bundles created today, for the rate limit
 //           c:<lease>                 when the lease was first seen closed, for retention
+//           j:<lease>:<id>            an AI report job (status, bundles compared, result hash)
+//           q:lease:<lease>, q:day:<yyyymmdd>, q:month:<yyyymm>   AI report counts for the caps
 // R2 keys:  l/<lease>/<hash>/manifest.json, l/<lease>/<hash>/files/<path>
 
-import { checkManifest, manifestHash, manifestBytes, sniffType, ManifestError, type Manifest } from "../../shared/src/manifest.ts";
+import { checkManifest, manifestHash, manifestBytes, sniffType, buildManifest, ManifestError, type Manifest } from "../../shared/src/manifest.ts";
 import { parseSiwe } from "../../shared/src/siwe.ts";
 import { verifyMessage } from "ethers";
 import { rolesFor, isCurrentParty, type Roles } from "./chain.ts";
@@ -28,6 +30,13 @@ export interface Env {
   TOKEN_SECRET: string;
   ALLOWED_ORIGINS: string;
   ROLE_CACHE_SECONDS?: string;
+  // The AI damage report (T8): where the report function runs, the secret it and the
+  // locker share, and the caps that bound what reports cost.
+  REPORT_URL?: string;
+  REPORT_SECRET?: string;
+  REPORTS_PER_LEASE?: string;
+  REPORTS_PER_DAY?: string;
+  REPORTS_PER_MONTH?: string;
 }
 
 const BUNDLES_PER_DAY = 50;
@@ -272,7 +281,16 @@ async function pendingConfirmed(env: Env, lease: string, record: BundleRecord): 
   return roles.isLease && roles.landlord;
 }
 
+/** The report function, holding the secret shared with the locker. */
+function isServer(env: Env, request: Request): boolean {
+  const given = request.headers.get("x-quarters-secret") ?? "";
+  const secret = env.REPORT_SECRET ?? "";
+  if (!secret || given.length !== secret.length) return false;
+  return crypto.subtle.timingSafeEqual(enc.encode(given), enc.encode(secret));
+}
+
 async function readable(env: Env, request: Request, lease: string, hash: string): Promise<void> {
+  if (isServer(env, request)) return;
   const who = await signedIn(env, request);
   const record = await getRecord(env, lease, hash);
   if (record?.pending && who === record.uploader) return;
@@ -293,6 +311,134 @@ async function getObject(env: Env, key: string, fallbackType: string): Promise<R
       "content-security-policy": "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
     },
   });
+}
+
+// ---------- the AI damage report (T8) ----------
+
+interface ReportJob {
+  id: string;
+  status: "running" | "done" | "failed";
+  requestedBy: string;
+  moveIn: string;
+  moveOut: string;
+  createdAt: number;
+  finishedAt?: number;
+  hash?: string; // the ai-report bundle
+  summary?: { rooms: number; findings: number; damage: number };
+  error?: string;
+}
+
+const ZERO = "0x0000000000000000000000000000000000000000";
+const JOB_TIMEOUT = 20 * 60;
+
+async function storedCount(env: Env, lease: string, hash: string): Promise<number> {
+  const page = await env.FILES.list({ prefix: `l/${lease}/${hash}/files/` });
+  return page.objects.length;
+}
+
+/** A party asks for a report comparing the move-in report with a move-out (or hand-over) bundle. */
+async function requestReport(env: Env, request: Request, lease: string): Promise<Response> {
+  const who = await requireSignedIn(env, request);
+  if (!env.REPORT_URL || !env.REPORT_SECRET) throw new HttpError(503, "AI reports aren't set up on this locker.");
+  const roles = await rolesFor(env, lease, who, true);
+  if (!roles.isLease || !(roles.landlord || roles.tenant || roles.mediator || roles.former)) throw new HttpError(403, "Only the people on this lease can ask for its AI report.");
+  const body = (await request.json().catch(() => ({}))) as { moveIn?: string; moveOut?: string };
+  const moveIn = String(body.moveIn ?? "").toLowerCase();
+  const moveOut = String(body.moveOut ?? "").toLowerCase();
+  if (!HASH.test(moveIn) || !HASH.test(moveOut)) throw new HttpError(400, "Name the move-in and move-out bundles to compare.");
+  for (const [hash, kinds, label] of [[moveIn, ["move-in"], "move-in"], [moveOut, ["move-out", "swap"], "move-out"]] as const) {
+    const record = await getRecord(env, lease, hash);
+    if (!record || !(kinds as readonly string[]).includes(record.kind)) throw new HttpError(400, `That isn't a ${label} bundle on this lease.`);
+    if ((await storedCount(env, lease, hash)) !== record.files) throw new HttpError(409, `The ${label} photos haven't finished uploading.`);
+  }
+  // Caps: per lease, per day and per month, all on KV counters.
+  const now0 = new Date();
+  const keys = {
+    lease: `q:lease:${lease}`,
+    day: `q:day:${now0.toISOString().slice(0, 10).replace(/-/g, "")}`,
+    month: `q:month:${now0.toISOString().slice(0, 7).replace(/-/g, "")}`,
+  };
+  const caps = { lease: Number(env.REPORTS_PER_LEASE ?? 5), day: Number(env.REPORTS_PER_DAY ?? 3), month: Number(env.REPORTS_PER_MONTH ?? 12) };
+  const counts = { lease: Number((await env.KV.get(keys.lease)) ?? 0), day: Number((await env.KV.get(keys.day)) ?? 0), month: Number((await env.KV.get(keys.month)) ?? 0) };
+  if (counts.lease >= caps.lease) throw new HttpError(429, `This lease has had its ${caps.lease} AI reports.`);
+  if (counts.day >= caps.day || counts.month >= caps.month) throw new HttpError(429, "Quarters has made as many AI reports as it can afford for now. Try again tomorrow.");
+  await env.KV.put(keys.lease, String(counts.lease + 1));
+  await env.KV.put(keys.day, String(counts.day + 1), { expirationTtl: 2 * 86400 });
+  await env.KV.put(keys.month, String(counts.month + 1), { expirationTtl: 40 * 86400 });
+
+  const job: ReportJob = { id: crypto.randomUUID(), status: "running", requestedBy: who, moveIn, moveOut, createdAt: now() };
+  await env.KV.put(`j:${lease}:${job.id}`, JSON.stringify(job));
+  let dispatched = false;
+  try {
+    const res = await fetch(env.REPORT_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-quarters-secret": env.REPORT_SECRET },
+      body: JSON.stringify({ id: job.id, lease, chainId: Number(env.CHAIN_ID), moveIn, moveOut }),
+    });
+    dispatched = res.status === 202 || res.ok;
+  } catch {
+    dispatched = false;
+  }
+  if (!dispatched) {
+    await env.KV.put(`j:${lease}:${job.id}`, JSON.stringify({ ...job, status: "failed", error: "The report service didn't start.", finishedAt: now() }));
+    await env.KV.put(keys.lease, String(counts.lease)); // not counted against the lease
+    throw new HttpError(502, "The report service didn't start. Try again in a minute.");
+  }
+  return json({ job }, 202);
+}
+
+async function listReports(env: Env, request: Request, lease: string): Promise<Response> {
+  const who = await requireSignedIn(env, request);
+  if (!(await canRead(env, lease, who))) throw new HttpError(403, "Only the people on this lease can see its AI reports.");
+  const keys = await env.KV.list({ prefix: `j:${lease}:` });
+  const jobs: ReportJob[] = [];
+  for (const k of keys.keys) {
+    const job = (await env.KV.get(k.name, "json")) as ReportJob | null;
+    if (!job) continue;
+    // a job the function never answered for counts as failed, without a write
+    if (job.status === "running" && now() - job.createdAt > JOB_TIMEOUT) jobs.push({ ...job, status: "failed", error: "The report took too long and was abandoned." });
+    else jobs.push(job);
+  }
+  const caps = Number(env.REPORTS_PER_LEASE ?? 5);
+  const used = Number((await env.KV.get(`q:lease:${lease}`)) ?? 0);
+  return json({ lease, reports: jobs.sort((a, b) => b.createdAt - a.createdAt), left: Math.max(0, caps - used), available: Boolean(env.REPORT_URL && env.REPORT_SECRET) });
+}
+
+/** The report function posts its result: the files become an ai-report bundle under the lease. */
+async function reportResult(env: Env, request: Request, lease: string, id: string): Promise<Response> {
+  if (!isServer(env, request)) throw new HttpError(403, "Only the report service posts results.");
+  const key = `j:${lease}:${id}`;
+  const job = (await env.KV.get(key, "json")) as ReportJob | null;
+  if (!job) throw new HttpError(404, "No such report.");
+  if (job.status !== "running") return json({ job });
+  const body = (await request.json().catch(() => null)) as
+    | { status: "done"; files: { path: string; base64: string }[]; summary: ReportJob["summary"] }
+    | { status: "failed"; error: string }
+    | null;
+  if (!body) throw new HttpError(400, "The result isn't JSON.");
+  if (body.status === "failed") {
+    const done = { ...job, status: "failed" as const, error: String(body.error).slice(0, 500), finishedAt: now() };
+    await env.KV.put(key, JSON.stringify(done));
+    return json({ job: done });
+  }
+  const files = body.files.map((f) => ({ path: f.path, bytes: Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0)) }));
+  let manifest: Manifest;
+  try {
+    manifest = checkManifest(await buildManifest({ chainId: Number(env.CHAIN_ID), lease, kind: "ai-report", uploader: ZERO, createdAt: now(), files }));
+  } catch (e) {
+    throw new HttpError(400, e instanceof ManifestError ? e.message : "The report files aren't valid.");
+  }
+  const hash = await manifestHash(manifest);
+  await env.FILES.put(objectKey(lease, hash, "manifest.json"), manifestBytes(manifest), { sha256: hash.slice(2), httpMetadata: { contentType: "application/json" } });
+  for (const f of files) {
+    const entry = manifest.files.find((m) => m.path === f.path)!;
+    await env.FILES.put(objectKey(lease, hash, `files/${f.path}`), f.bytes, { sha256: entry.sha256.slice(2), httpMetadata: { contentType: entry.type } });
+  }
+  const record: BundleRecord = { kind: "ai-report", uploader: ZERO, createdAt: now(), files: files.length, pending: false };
+  await env.KV.put(recordKey(lease, hash), JSON.stringify(record));
+  const done = { ...job, status: "done" as const, hash, summary: body.summary, finishedAt: now() };
+  await env.KV.put(key, JSON.stringify(done));
+  return json({ job: done });
 }
 
 // ---------- scheduled clean-up ----------
@@ -348,6 +494,12 @@ async function route(env: Env, request: Request): Promise<Response> {
   if (parts[0] === "leases" && parts[1]) {
     const lease = parts[1].toLowerCase();
     if (!ADDRESS.test(lease)) throw new HttpError(400, "That isn't a lease address.");
+    if (parts[2] === "reports") {
+      if (parts.length === 3 && method === "POST") return requestReport(env, request, lease);
+      if (parts.length === 3 && method === "GET") return listReports(env, request, lease);
+      if (parts.length === 5 && parts[4] === "result" && method === "POST") return reportResult(env, request, lease, parts[3]);
+      throw new HttpError(404, "Not found.");
+    }
     if (parts[2] !== "bundles") throw new HttpError(404, "Not found.");
     if (parts.length === 3 && method === "POST") return createBundle(env, request, lease);
     if (parts.length === 3 && method === "GET") return listBundles(env, request, lease);

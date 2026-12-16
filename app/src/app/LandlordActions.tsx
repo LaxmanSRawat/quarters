@@ -2,7 +2,8 @@
 // refuse before the wallet opens. Claims and deductions need evidence: the photos become a
 // bundle, its hash goes on-chain, and the files go to the locker when it is on.
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { DRAFT_DEDUCTION } from "./AiReport.tsx";
 import { isAddress, getAddress } from "ethers";
 import { formatUsd, parseUsd, previewSplit, sameAddress, buildManifest, CENT, type Manifest } from "@quarters/shared";
 import { useWallet } from "./wallet.tsx";
@@ -261,6 +262,16 @@ function Deductions({ address, base, nameOf, onChanged }: LandlordProps) {
   const [slots, setSlots] = useState<boolean[]>(() => base.tenants.map(() => true));
   const [picked, setPicked] = useState<Picked[]>([]);
   const [problem, setProblem] = useState<string | null>(null);
+  // a draft started from an AI report finding: filled in, still edited and signed by the landlord
+  useEffect(() => {
+    const take = (e: Event) => {
+      const d = (e as CustomEvent<{ description: string; amount: string }>).detail;
+      setDescription(d.description);
+      setAmount(d.amount);
+    };
+    window.addEventListener(DRAFT_DEDUCTION, take);
+    return () => window.removeEventListener(DRAFT_DEDUCTION, take);
+  }, []);
   const windowOpen = nowSec() < Number(t.deductionsCloseAt);
   const canCollect = nowSec() >= Number(t.disputesCloseAt) && t.deductionsOwed > 0n;
   const value = usd(amount);

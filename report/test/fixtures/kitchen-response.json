@@ -1,0 +1,26 @@
+{
+  "id": "msg_sample_kitchen",
+  "type": "message",
+  "role": "assistant",
+  "model": "claude-sonnet-5-5",
+  "content": [
+    {
+      "type": "thinking",
+      "thinking": "",
+      "signature": "sample"
+    },
+    {
+      "type": "text",
+      "text": "{\"room\": \"kitchen\", \"summary\": \"The lower drawer front is cracked and wasn't in the move-in photo; the cabinet scuffs look like ordinary use.\", \"findings\": [{\"location\": \"Lower drawer front, left of the sink\", \"moveInPhoto\": \"kitchen/1.jpg\", \"moveOutPhoto\": \"kitchen/1.jpg\", \"kind\": \"damage\", \"description\": \"A crack about 10 cm long runs across the drawer front; the move-in photo shows it intact.\", \"confidence\": \"medium\", \"suggestedCostUsd\": {\"low\": 60, \"high\": 110}, \"basis\": \"The crack is visible at the same angle and lighting and is absent at move-in; a replacement front and fitting is a typical repair.\"}, {\"location\": \"Cabinet doors under the counter\", \"moveInPhoto\": \"kitchen/2.jpg\", \"moveOutPhoto\": \"kitchen/2.jpg\", \"kind\": \"wear\", \"description\": \"Light scuffs near the handles.\", \"confidence\": \"high\", \"suggestedCostUsd\": {\"low\": 20, \"high\": 40}, \"basis\": \"Scuffs from opening the doors are ordinary use.\"}, {\"location\": \"Floor by the fridge\", \"moveInPhoto\": null, \"moveOutPhoto\": \"kitchen/3.jpg\", \"kind\": \"unclear\", \"description\": \"A dark mark on the floor that may be a stain or a shadow.\", \"confidence\": \"low\", \"suggestedCostUsd\": null, \"basis\": \"There is no move-in photo of this spot to compare with.\"}], \"notComparable\": [{\"moveInPhoto\": null, \"moveOutPhoto\": \"kitchen/3.jpg\", \"reason\": \"No move-in photo at this angle.\"}]}"
+    }
+  ],
+  "stop_reason": "end_turn",
+  "stop_sequence": null,
+  "stop_details": null,
+  "usage": {
+    "input_tokens": 5210,
+    "output_tokens": 640,
+    "cache_read_input_tokens": 410,
+    "cache_creation_input_tokens": 0
+  }
+}

@@ -28,7 +28,10 @@
     "locker:test": "npm test -w locker",
     "e2e:landlord": "node scripts/e2e/landlord-flow.mjs",
     "locker:deploy": "cd locker && wrangler deploy",
-    "app:deploy": "VITE_LOCKER_URL=https://quarters-locker.lr3531.workers.dev npm run app:build && wrangler pages deploy app/dist --project-name quarters --branch main --commit-dirty=true"
+    "app:deploy": "VITE_LOCKER_URL=https://quarters-locker.lr3531.workers.dev npm run app:build && wrangler pages deploy app/dist --project-name quarters --branch main --commit-dirty=true",
+    "report:test": "npm test -w report",
+    "report:dev": "npm run dev -w report",
+    "e2e": "bash scripts/e2e/run-all.sh"
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.6.1",
@@ -44,6 +47,7 @@
   "workspaces": [
     "shared",
     "app",
-    "locker"
+    "locker",
+    "report"
   ]
 }
