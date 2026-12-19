@@ -108,6 +108,8 @@ export interface BundleInfo {
   uploader: string;
   createdAt: number;
   files: number;
+  /** Image files; older bundles don't say, and count as all photos. */
+  photos?: number;
   stored: number;
   complete: boolean;
   pending: boolean;

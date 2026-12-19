@@ -30,7 +30,8 @@ import { PayShare, WalkAway, HandOn, SwapControls, CompleteSwap, DisputeLine, Re
 import { LandlordActions, MediatorActions } from "./LandlordActions.tsx";
 import { AiReport } from "./AiReport.tsx";
 import { PhotoGrid, leaseFileFromLocker, photoPaths, EvidenceList } from "./Evidence.tsx";
-import { lockerOn, cachedToken, signIn } from "./locker.ts";
+import { lockerOn, cachedToken, signIn, listBundles, getManifest, getFile } from "./locker.ts";
+import { HANDOVER_PATH, parseHandover } from "@quarters/shared";
 import type { Manifest } from "@quarters/shared";
 import usdcAbi from "@quarters/shared/abi/MockUSDC.json";
 import { storedLeaseFile, sampleLeaseFile, saveLeaseFile, downloadLeaseFile, placeName } from "./lease-store.ts";
@@ -193,8 +194,40 @@ export function LeasePage({ address }: { address: string }) {
     };
   }, [address, base, perspective, w.reader]);
 
+  // New roommates' names from hand-overs (handover.ts): a file in a swap bundle, trusted only when
+  // its uploader is the roommate whose on-chain SwapRequested names that incoming wallet.
+  const [handoverNames, setHandoverNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (!lockerOn || !lockerToken || !Array.isArray(record)) return;
+    const asked = record.filter((r) => r.name === "SwapRequested");
+    if (!asked.length) return;
+    let live = true;
+    (async () => {
+      const found: Record<string, string> = {};
+      // only bundles with a non-photo file can hold one; bundles from before 2026-12-18 don't say, and can't
+      const candidates = (await listBundles(address, lockerToken)).filter((b) => b.kind === "swap" && b.complete && b.photos !== undefined && b.photos < b.files);
+      for (const b of candidates) {
+        try {
+          const manifest = await getManifest(address, b.hash, lockerToken);
+          if (!manifest.files.some((f) => f.path === HANDOVER_PATH)) continue;
+          const d = parseHandover(await getFile(address, b.hash, HANDOVER_PATH, lockerToken));
+          if (!d || !sameAddress(d.lease, address)) continue;
+          const vouched = asked.some((r) => sameAddress(String(r.args.departing), manifest.uploader) && sameAddress(String(r.args.incoming), d.incoming));
+          if (vouched) found[d.incoming] = d.name; // oldest first, so a later hand-over's name wins
+        } catch {
+          // a bundle that can't be read just leaves that name unknown
+        }
+      }
+      if (live) setHandoverNames(found);
+    })().catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [address, lockerToken, record]);
+
   const names = useMemo(() => {
     const map = new Map<string, string>();
+    for (const [wallet, name] of Object.entries(handoverNames)) map.set(wallet, name);
     const d = known?.check.detailsMatch ? known.file.details : null;
     if (d) {
       map.set(d.landlord.wallet.toLowerCase(), d.landlord.name);
@@ -202,7 +235,7 @@ export function LeasePage({ address }: { address: string }) {
       d.tenants.forEach((t) => map.set(t.wallet.toLowerCase(), t.name));
     }
     return map;
-  }, [known]);
+  }, [known, handoverNames]);
   const extraNames = useRef<Record<string, string>>({});
   const nameOf = (a: string, fallback?: string) => names.get(a.toLowerCase()) ?? extraNames.current[a.toLowerCase()] ?? fallback ?? shortAddress(a);
 
@@ -631,6 +664,7 @@ function RoleView(props: {
               {props.canAct && (
                 <HandOn
                   address={props.address}
+                  slot={base.tenants.findIndex((x) => !!props.perspective && sameAddress(x.address, props.perspective))}
                   share={share}
                   others={[...base.tenants.map((x) => x.address), t.landlord, t.arbitrator]}
                   onChanged={props.onChanged}

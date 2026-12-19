@@ -87,6 +87,7 @@ await runSteps("landlord", async (step) => {
   });
   await step("roommate 2 asks to hand their spot on", async () => {
     await b.click("Hand your spot to someone new");
+    await b.fill('[data-k="handover.name"]', "Sam Rivera");
     await b.fill(".q-actform input.q-mono", NEWBIE);
     await b.click("Ask the landlord");
     await b.waitText("Handing your spot to", 30000);
@@ -106,7 +107,7 @@ await runSteps("landlord", async (step) => {
     await b.waitText("The claim window has closed", 30000);
     await b.shot("03-claim");
   });
-  await step("the new roommate pays and takes over", async () => {
+  await step("the new roommate pays and takes over, and shows by the name given at the hand-over", async () => {
     await open(lease, NEWBIE);
     await b.waitText("taking over");
     await b.click("Get $750.00 in test USDC");
@@ -114,6 +115,8 @@ await runSteps("landlord", async (step) => {
     await sleep(1500);
     await b.click("Pay $750.00 and move in");
     await b.waitText("took over", 30000);
+    // the name roommate 2 gave at the hand-over, read from the locker, not a wallet or "Roommate 2"
+    await b.waitText("Sam Rivera took over", 30000);
   });
   await step("the landlord marks move-out and files a $90 deduction for both, with a photo", async () => {
     await open(lease, LANDLORD);

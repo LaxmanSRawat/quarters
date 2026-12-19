@@ -4,6 +4,7 @@
 
 import { canonicalJson } from "./canonical.ts";
 import { sha256Hex, type Bytes } from "./hash.ts";
+import { HANDOVER_PATH } from "./handover.ts";
 
 export const MANIFEST_VERSION = 1;
 
@@ -53,6 +54,8 @@ export class ManifestError extends Error {}
 
 function typeFor(path: string, kind: BundleKind): string {
   if (kind === "move-in" && path in LEASE_PATHS) return LEASE_PATHS[path as keyof typeof LEASE_PATHS];
+  // a hand-over bundle may carry the new roommate's name (handover.ts)
+  if (kind === "swap" && path === HANDOVER_PATH) return "application/json";
   const match = PATH_RE.exec(path);
   if (!match) {
     throw new ManifestError(`"${path}" must look like room/angle.jpg, in lowercase letters, digits and dashes`);

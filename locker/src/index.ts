@@ -52,6 +52,7 @@ interface BundleRecord {
   uploader: string;
   createdAt: number; // server time, seconds
   files: number;
+  photos?: number; // image files; absent on bundles stored before 2026-12-18 (read as `files`)
   pending: boolean; // uploaded before the lease existed
 }
 
@@ -211,7 +212,8 @@ async function createBundle(env: Env, request: Request, lease: string): Promise<
     sha256: hash.slice(2),
     httpMetadata: { contentType: "application/json" },
   });
-  const record: BundleRecord = { kind: manifest.kind, uploader: who, createdAt: now(), files: manifest.files.length, pending };
+  const photos = manifest.files.filter((f) => f.type.startsWith("image/")).length;
+  const record: BundleRecord = { kind: manifest.kind, uploader: who, createdAt: now(), files: manifest.files.length, photos, pending };
   await env.KV.put(recordKey(lease, hash), JSON.stringify(record));
   if (pending) await env.KV.put(`p:${lease}:${hash}`, String(record.createdAt));
   await env.KV.put(rateKey, String(count + 1), { expirationTtl: 2 * 86400 });

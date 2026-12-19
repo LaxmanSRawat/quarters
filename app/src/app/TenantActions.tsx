@@ -3,7 +3,7 @@
 
 import { useState, type FormEvent } from "react";
 import { Contract, ZeroHash, isAddress, getAddress, type ContractTransactionResponse } from "ethers";
-import { formatUsd, parseUsd, sameAddress } from "@quarters/shared";
+import { formatUsd, parseUsd, sameAddress, HANDOVER_PATH, handoverBytes, handoverNameProblem } from "@quarters/shared";
 import usdcAbi from "@quarters/shared/abi/MockUSDC.json";
 import { useWallet } from "./wallet.tsx";
 import { NETWORK } from "./config.ts";
@@ -116,10 +116,16 @@ export function WalkAway({ address, paid, share, onChanged }: { address: string;
   );
 }
 
-/** Ask to hand your spot to someone new: their wallet and what they pay you. */
-export function HandOn(props: { address: string; share: bigint; others: string[]; onChanged(): void }) {
+/**
+ * Ask to hand your spot to someone new: their name, their wallet and what they pay you. The
+ * name goes into the evidence locker first (handover.ts), since the contract takes only the
+ * wallet and names stay off the chain; then the request goes on the lease.
+ */
+export function HandOn(props: { address: string; slot: number; share: bigint; others: string[]; onChanged(): void }) {
+  const w = useWallet();
   const { busy, error, run } = useSend(props.onChanged);
   const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
   const [wallet, setWallet] = useState("");
   const [price, setPrice] = useState(formatUsd(props.share).slice(1).replace(/,/g, ""));
   const [problem, setProblem] = useState<string | null>(null);
@@ -131,11 +137,24 @@ export function HandOn(props: { address: string; share: bigint; others: string[]
     } catch {
       return setProblem("Write the price in dollars and cents.");
     }
+    const nameProblem = handoverNameProblem(name);
+    if (nameProblem) return setProblem(nameProblem);
     if (!isAddress(wallet.trim())) return setProblem("That isn't a wallet address. It starts with 0x and has 40 more letters and digits.");
     if (props.others.some((a) => sameAddress(a, wallet.trim()))) return setProblem("That wallet is already on this lease.");
     if (amount < props.share) return setProblem(`The price must be at least your share, ${formatUsd(props.share)}.`);
     setProblem(null);
-    void run([["Asking the landlord to approve the hand-over. Confirm in your wallet…", (s) => leaseAt(props.address, s).requestSwap(getAddress(wallet.trim()), amount)]]);
+    const incoming = getAddress(wallet.trim());
+    void run([
+      [
+        "Saving the new roommate's name in the evidence locker…",
+        async () => {
+          const bytes = handoverBytes({ lease: props.address, slot: props.slot, incoming, name });
+          await saveEvidence(w, props.address, "swap", [{ path: HANDOVER_PATH, bytes }]);
+          return null;
+        },
+      ],
+      ["Asking the landlord to approve the hand-over. Confirm in your wallet…", (s) => leaseAt(props.address, s).requestSwap(incoming, amount)],
+    ]);
   };
   if (!open) {
     return (
@@ -150,6 +169,11 @@ export function HandOn(props: { address: string; share: bigint; others: string[]
         Name your replacement and what they pay you. Once the landlord approves, they have 3 days to claim any damage, and then the new
         roommate pays you directly and takes over your share.
       </p>
+      <label className="q-field">
+        <span className="q-field__label">The new roommate's name</span>
+        <input data-k="handover.name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Sam Rivera" autoComplete="off" maxLength={80} />
+        <span className="q-field__hint">Shown to everyone on the lease. It's kept in the evidence locker, not on the public chain.</span>
+      </label>
       <label className="q-field">
         <span className="q-field__label">The new roommate's wallet</span>
         <input className="q-mono" value={wallet} onChange={(e) => setWallet(e.target.value)} placeholder="0x…" spellCheck={false} autoComplete="off" />

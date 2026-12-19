@@ -129,7 +129,7 @@ try {
   });
   await step("roommate 2 asks to hand their spot on", async () => {
     await goto(as(lease, T2)); await waitText("Hand your spot to someone new"); await click("Hand your spot to someone new");
-    await fill(".q-actform input.q-mono", NEWBIE); await click("Ask the landlord"); await waitText("Handing your spot to", 30000); await shot("03-swap-requested");
+    await fill('[data-k="handover.name"]', "Sam Rivera"); await fill(".q-actform input.q-mono", NEWBIE); await click("Ask the landlord"); await waitText("Handing your spot to", 30000); await shot("03-swap-requested");
   });
   await step("(landlord, by script) approves and files a $50 claim", async () => {
     const l = await landlord(lease);

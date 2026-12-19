@@ -180,13 +180,15 @@ code { font-family: var(--q-mono); font-size: .8125rem; }
   .q-row > .q-iconbtn { grid-column: 2; grid-row: 1; }
   .q-create__head h1 { font-size: 1.75rem; }
 }
-.q-created { justify-items: start; max-width: 760px; padding: 40px; gap: 18px; }
+/* one column no wider than the card: the long lease link must shorten with an ellipsis, not widen the grid past the card */
+.q-created { justify-items: start; grid-template-columns: minmax(0, 1fr); max-width: 760px; padding: 40px; gap: 18px; }
 .q-created img { width: 88px; height: 88px; object-fit: contain; }
 .q-created h1 { font-size: 2rem; font-weight: 600; letter-spacing: -0.035em; line-height: 1.1; }
-.q-created__item { display: grid; gap: 8px; width: 100%; padding: 16px; border-radius: 16px; background: var(--q-lime-50); }
+.q-created__item { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; min-width: 0; padding: 16px; border-radius: 16px; background: var(--q-lime-50); }
 .q-created__label { font-weight: 600; }
-.q-copyrow { display: flex; gap: 10px; align-items: center; }
-.q-copyrow code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 10px 12px; border-radius: 12px; background: #fff; }
+/* the button wraps under the link on narrow screens, so the link keeps a readable width */
+.q-copyrow { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.q-copyrow code { flex: 1 1 240px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 10px 12px; border-radius: 12px; background: #fff; }
 .q-created__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* ---------- the lease page ---------- */

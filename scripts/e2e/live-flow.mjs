@@ -269,6 +269,7 @@ await runSteps("live", async (rawStep) => {
     await open("t2");
     await b.waitText("Hand your spot to someone new", 60000);
     await b.click("Hand your spot to someone new");
+    await b.fill('[data-k="handover.name"]', "Sam Rivera");
     await b.fill(".q-actform input.q-mono", W.newbie.address);
     await b.click("Ask the landlord");
     await b.waitText("Handing your spot to", TX_WAIT);

@@ -98,16 +98,18 @@ export function AiReport({ lease, moveInHash, isLandlord, canDraft }: { lease: s
   }, [latest?.id, latest?.hash, token, lease]);
 
   if (!token) return null;
+  // a hand-over bundle can hold only the new roommate's name, with no photos to compare
+  const photosIn = (b: BundleInfo) => b.photos ?? b.files;
   const moveOut = bundles
-    .filter((b) => (b.kind === "move-out" || b.kind === "swap") && b.complete)
-    .sort((a, b) => b.files - a.files || b.createdAt - a.createdAt)[0];
+    .filter((b) => (b.kind === "move-out" || b.kind === "swap") && b.complete && photosIn(b) > 0)
+    .sort((a, b) => photosIn(b) - photosIn(a) || b.createdAt - a.createdAt)[0];
   const hasMoveIn = bundles.some((b) => b.hash === moveInHash.toLowerCase() && b.complete);
   const lastFailed = state?.jobs[0]?.status === "failed" ? state.jobs[0] : null;
 
   const run = async () => {
     if (!moveOut) return;
     const ok = window.confirm(
-      `Run the AI damage report? Quarters sends the move-in photos and the ${moveOut.files} move-out photo${moveOut.files === 1 ? "" : "s"} to Anthropic's API to compare them. The report is advisory, and this lease has ${state?.left ?? 0} report${state?.left === 1 ? "" : "s"} left.`,
+      `Run the AI damage report? Quarters sends the move-in photos and the ${photosIn(moveOut)} move-out photo${photosIn(moveOut) === 1 ? "" : "s"} to Anthropic's API to compare them. The report is advisory, and this lease has ${state?.left ?? 0} report${state?.left === 1 ? "" : "s"} left.`,
     );
     if (!ok) return;
     setBusy(true);
