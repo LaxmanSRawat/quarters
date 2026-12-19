@@ -32,3 +32,6 @@ app/.taste-skill/
 
 # Local Netlify folder
 .netlify
+
+# screen recordings for the submission (too large for GitHub)
+recording/

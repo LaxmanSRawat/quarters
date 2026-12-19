@@ -29,6 +29,7 @@
     "e2e:landlord": "node scripts/e2e/landlord-flow.mjs",
     "locker:deploy": "cd locker && wrangler deploy",
     "app:deploy": "VITE_LOCKER_URL=https://quarters-locker.lr3531.workers.dev npm run app:build && wrangler pages deploy app/dist --project-name quarters --branch main --commit-dirty=true",
+    "app:local": "VITE_LOCKER_URL=https://quarters-locker.lr3531.workers.dev npm run app:build && cd app && npx vite preview --port 5173 --strictPort",
     "report:test": "npm test -w report",
     "report:dev": "npm run dev -w report",
     "e2e": "bash scripts/e2e/run-all.sh"

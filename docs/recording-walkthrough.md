@@ -1,8 +1,10 @@
 # Recording walkthrough: one lease from creation to payout
 
-One lease on https://quarters.pages.dev, run with your five MetaMask accounts, from creation to the last payout. It is the same flow as the live test of 2026-12-16, so every step is known to work and the amounts at the end are known in advance. It takes about 30 to 40 minutes to record. Most transactions take about 15 seconds to confirm.
+One lease on Sepolia, run with your five MetaMask accounts, from creation to the last payout. It is the same flow as the live test of 2026-12-16, so every step is known to work and the amounts at the end are known in advance. It takes about 30 to 40 minutes to record. Most transactions take about 15 seconds to confirm.
 
 ## Before you start
+
+**The "Malicious site" warning:** MetaMask shows it on quarters.pages.dev, because its site scanner (Blockaid) labels every unknown subdomain of the free hosts (`pages.dev`, `netlify.app`, `vercel.app` and others) a "wallet drainer", whatever the site does. Tick **I have acknowledged the risk and still want to proceed** and press **Got it**. It's worth one sentence in the recording: the site is hosted on a free subdomain, and a custom domain would remove the warning. If you'd rather avoid it, `npm run app:local` serves the same build at http://localhost:5173, which MetaMask doesn't scan.
 
 **MetaMask:** set the network to **Sepolia**. If Sepolia isn't listed, turn on *Show test networks* in MetaMask's settings. Each account already has 0.02 Sepolia ETH for gas.
 
@@ -47,7 +49,7 @@ One lease on https://quarters.pages.dev, run with your five MetaMask accounts, f
 
 ## Scene 3: roommate 2 hands their spot on
 
-8. Still as **Roommate 2**: press **Hand your spot to someone new**, paste the new roommate's wallet, leave the price at `750`, press **Ask the landlord** and confirm.
+8. Still as **Roommate 2**: press **Hand your spot to someone new**. Type the new roommate's name (`Sam Rivera`), paste their wallet, leave the price at `750`, and press **Ask the landlord**. The page first saves the name in the evidence locker (if more than an hour has passed since roommate 2 signed in, MetaMask asks for the sign-in signature again), then MetaMask asks you to confirm the transaction. From then on the lease shows *Sam Rivera* wherever the new roommate appears.
 9. **Switch to Landlord.** Press **Approve the hand-over** and confirm. Then file a claim:
    - What: `Bedroom 2, scuffed door frame`. Amount: `50`
    - Add the photo `room-3.jpg`
@@ -88,6 +90,7 @@ The lease ends holding $0. Everything happens on Sepolia with test USDC, and eve
 
 ## If something goes wrong
 
+- **"Malicious site" in MetaMask:** expected on quarters.pages.dev (see the top of this file). Acknowledge it and continue.
 - **A button is missing:** check that MetaMask is on the right account for that step. The *Seeing it as* picker at the top shows whose view you're in.
 - **"Short of your share":** press **Get $750.00 in test USDC** first.
 - **A step seems stuck:** wait one block (about 15 seconds), then reload. Everything is read from the chain, so nothing is lost.
