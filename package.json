@@ -16,7 +16,23 @@
     "demo:disputes": "hardhat run scripts/demo-disputes.ts",
     "deploy:sepolia": "hardhat run scripts/deploy-sepolia.ts --network sepolia",
     "verify:sepolia": "hardhat run scripts/verify-sepolia.ts --network sepolia",
-    "sample:sepolia": "hardhat run scripts/sample-lease-sepolia.ts --network sepolia"
+    "sample:sepolia": "hardhat run scripts/sample-lease-sepolia.ts --network sepolia",
+    "sample:file": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/sample-lease-file.ts",
+    "sample:details": "hardhat run scripts/sample-details-sepolia.ts --network sepolia",
+    "export:abi": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/export-abi.ts",
+    "test:shared": "npm test -w shared",
+    "app:dev": "npm run dev -w app",
+    "app:build": "npm run build -w app",
+    "e2e:tenant": "node scripts/e2e/tenant-flow.mjs",
+    "locker:dev": "npm run dev -w locker",
+    "locker:test": "npm test -w locker",
+    "e2e:landlord": "node scripts/e2e/landlord-flow.mjs",
+    "locker:deploy": "cd locker && wrangler deploy",
+    "app:deploy": "VITE_LOCKER_URL=https://quarters-locker.lr3531.workers.dev npm run app:build && wrangler pages deploy app/dist --project-name quarters --branch main --commit-dirty=true",
+    "app:local": "VITE_LOCKER_URL=https://quarters-locker.lr3531.workers.dev npm run app:build && cd app && npx vite preview --port 5173 --strictPort",
+    "report:test": "npm test -w report",
+    "report:dev": "npm run dev -w report",
+    "e2e": "bash scripts/e2e/run-all.sh"
   },
   "dependencies": {
     "@openzeppelin/contracts": "5.6.1",
@@ -28,5 +44,11 @@
     "@nomicfoundation/hardhat-node-test-runner": "3.1.2",
     "@nomicfoundation/hardhat-verify": "3.1.6",
     "hardhat": "3.21.2"
-  }
+  },
+  "workspaces": [
+    "shared",
+    "app",
+    "locker",
+    "report"
+  ]
 }

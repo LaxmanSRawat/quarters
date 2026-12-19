@@ -1,0 +1,514 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="round" data-buttons="pill" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Quarters: a fair way for roommates to share a security deposit</title>
+<meta name="description" content="Most roommates pay one deposit that the landlord holds as a lump sum. Quarters keeps each roommate's part separate in a lease contract on Ethereum, from the first payment to the last refund.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Quarters: a fair way for roommates to share a security deposit">
+<meta property="og:description" content="Each roommate's part of the deposit kept separate, a way to hand your spot on, every charge itemized within 14 days, and a mediator for disputes.">
+<meta property="og:image" content="/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#ffffff">
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="stylesheet" href="/kit/system.css">
+<link rel="stylesheet" href="/kit/ui/cards.css">
+<link rel="stylesheet" href="/kit/motion/motion.css">
+<link rel="stylesheet" href="/kit/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="/kit/layout/layout.css">
+<link rel="stylesheet" href="/kit/icons/icon.css">
+<link rel="stylesheet" href="/kit/ui/base.css">
+<link rel="stylesheet" href="/kit/ui/window/fragment.css">
+<link rel="stylesheet" href="/kit/moments/pinned-chapters/moment.css">
+<style>
+:root {
+  --p-bg: #ffffff; --p-surface: #f3f7ec; --p-ink: #1b1b1b; --p-muted: #696969;
+  --p-accent: #74ae2e; --p-accent-ink: #111111; --p-action: #74ae2e; --p-action-ink: #111111;
+  --p-inv-bg: #1b1b1b; --p-inv-surface: #282828; --p-inv-ink: #ffffff; --p-inv-muted: #a0a0a0;
+  --p-inv-accent: #74ae2e; --p-inv-accent-ink: #111111; --p-inv-action: #74ae2e; --p-inv-action-ink: #111111;
+  --font-display: "Geist Variable", "Geist", system-ui, sans-serif;
+  --font-text: "Geist Variable", "Geist", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.045em;
+}
+</style>
+<link rel="stylesheet" href="/src/home/home.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="/kit/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="/kit/moments/moments.js">
+<link rel="modulepreload" href="/kit/moments/lib.js">
+<link rel="modulepreload" href="/kit/moments/pinned-chapters/moment.js">
+</head>
+<body>
+<!-- type: software
+     deal: hero split (dealt centred; the pinned Dribbble reference is a split with an arch picture), nav mega,
+           close word, footer statement, rhythm surface-pairs (#chain, #evidence), buttons pill, mark: the client's own logo
+     moments: pinned-chapters in #how and in #chain (the client asked for the same component for the four promises) -->
+
+<header class="nav">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><img class="q-mark" src="/brand/quarters-mark.svg" alt="" width="28" height="28">Quarters</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="/start/">Get started</a></div>
+      <div class="nav__item"><a class="nav__link" href="/questions/">Questions</a></div>
+      <div class="nav__item"><a class="nav__link" href="/app/">My leases</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="/app/?lease=0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609">See a sample lease</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+<main id="top">
+  <section class="hero hero--split" data-enter aria-labelledby="hero-h">
+    <div class="wrap"><div class="hero-text grid hero__grid">
+      <div class="hero__text span-5">
+        <h1 id="hero-h">A fair way for roommates to share a deposit</h1>
+        <p class="hero__lead">Most roommates pay one security deposit that the landlord holds as a lump sum. Quarters keeps each person's part separate, from the first payment to the last refund.</p>
+        <div class="btn-row">
+          <a class="btn btn--primary" href="/app/?lease=0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609">See a sample lease<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+          <a class="btn btn--secondary" href="/start/">Get started</a>
+        </div>
+        <dl class="hero__facts q-facts">
+          <div><dt>Each roommate's part</dt><dd>Kept separate</dd></div>
+          <div><dt>Leaving early</dt><dd>Hand your spot on</dd></div>
+          <div><dt>Every charge itemized</dt><dd>Within 14 days</dd></div>
+        </dl>
+      </div>
+      <div class="hero__media q-arch span-6 start-7">
+        <img class="q-arch__img" src="/img/hero-art.webp" alt="One hand passing a house key to another, above three stacks of lime coins with one coin cut into quarters" width="1440" height="1080" fetchpriority="high">
+      </div>
+    </div></div>
+  </section>
+
+  <section class="section" id="problem" style="--hm: 2" aria-labelledby="problem-h">
+    <div class="wrap grid grid--top q-problem">
+      <div class="span-5 q-problem__text">
+        <h2 id="problem-h">Today, a shared deposit is one lump sum that is hard to keep track of</h2>
+        <p class="q-lead q-phone-hide">The landlord holds the money, and the record of who paid what usually lives in a group chat. That works until someone needs their part back.</p>
+        <div class="q-point">
+          <h3>Leaving early usually means leaving your money behind</h3>
+          <p>The landlord keeps the whole deposit until the lease ends, so a roommate who moves out often settles up with their replacement in cash, with no record of the apartment's condition on the day they left.</p>
+        </div>
+        <div class="q-point">
+          <h3>Deductions often arrive as one number for all the roommates</h3>
+          <p>New York gives landlords 14 days after move-out to itemize what they keep, or they must return the entire deposit. The roommates are then left to split each charge among themselves.</p>
+        </div>
+        <div class="q-point">
+          <h3>Challenging a charge on your deposit means going to small claims court</h3>
+          <p>For a $120 charge on a scuffed wall, a court date is rarely worth the time, even when the charge is wrong.</p>
+        </div>
+      </div>
+      <div class="span-6 start-7 q-chat" role="img" aria-label="A roommate group chat trying to work out who paid which part of the deposit and who owes whom after one roommate moved out">
+        <div class="ui ui-panel q-chat__panel">
+          <div class="q-chat__head"><span class="q-chat__avatars" aria-hidden="true"><i>R1</i><i>R2</i><i>R3</i></span><span>Apartment 4B</span><span class="q-chat__sub">3 roommates</span></div>
+          <div class="q-chat__day q-phone-hide">March</div>
+          <p class="q-msg q-phone-hide">I sent the landlord $800 for my part of the deposit. Can everyone send theirs too?</p>
+          <p class="q-msg q-msg--me q-phone-hide">Paid mine in cash when we signed, I think he has it</p>
+          <div class="q-chat__day">September</div>
+          <p class="q-msg">I'm moving out next month. Who gets my $800 back, the new roommate or the landlord?</p>
+          <p class="q-msg q-msg--me">Landlord says he keeps it until the lease ends in June</p>
+          <div class="q-chat__day">The next June</div>
+          <p class="q-msg">He's keeping $340 for "cleaning and repairs". Does that come out of my part or everyone's?</p>
+          <p class="q-msg q-msg--me">No idea. Was the wall scratch there before you moved in?</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section q-dots" id="how" style="--h: 2; --hm: 2" data-moment="pinned-chapters" aria-labelledby="how-h">
+    <div class="wrap mo-pc__grid">
+      <div class="mo-pc__text">
+        <h2 id="how-h">Quarters keeps each roommate's part separate from move-in to move-out</h2>
+        <ol class="mo-pc__steps">
+          <li class="mo-pc__step">
+            <h3>Each roommate pays their own share into the lease</h3>
+            <p>The landlord sets the deposit and each person's share. The money is paid into the lease contract itself, and the lease starts once every share is paid.</p>
+            <figure class="mo-pc__visual"><img src="/img/steps/fund.webp" alt="Several hands each dropping a lime coin into one shared jar" width="1200" height="900"></figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>You can hand your spot to a new roommate before the lease ends</h3>
+            <p>Name your replacement and the price. Once the landlord approves, they have 3 days to claim any damage, and then the new roommate pays you directly.</p>
+            <figure class="mo-pc__visual"><img src="/img/steps/pass-on.webp" alt="One hand passing a house key while a lime coin moves the other way" width="1200" height="900"></figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>At move-out, every deduction is itemized within 14 days</h3>
+            <p>The landlord lists each charge and which roommates it applies to. If nothing is filed within 14 days, every roommate gets their full share back automatically.</p>
+            <figure class="mo-pc__visual"><img src="/img/steps/move-out.webp" alt="An open apartment door with a moving box in front and a calendar on the wall" width="1200" height="900"></figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>A mediator named in the lease decides any disputed charge</h3>
+            <p>Only the amount you dispute is held back. The mediator splits it within 30 days, and if they don't, the money comes back to you, with no court date needed.</p>
+            <figure class="mo-pc__visual"><img src="/img/steps/dispute.webp" alt="A balance scale weighing a stack of lime coins against an itemized paper" width="1200" height="900"></figure>
+          </li>
+        </ol>
+      </div>
+      <div class="mo-pc__visuals frame"></div>
+    </div>
+  </section>
+
+  <section class="section" id="roommate" aria-labelledby="roommate-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 id="roommate-h" class="span-5">Roommates see their own share and every charge against it</h2>
+        <p class="span-6 start-7 q-intro">Each person on the lease gets a screen made for their part. As a roommate, you see your share, the date it is due back, and each deduction line by line, with a button to dispute any one of them.</p>
+      </div>
+      <div class="ui app fill" role="img" aria-label="The roommate screen: three leases by address, the Bedford Avenue one opened with its history, your $800.00 share, the deduction and dispute deadlines, and three itemized deductions, one of them disputed">
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb"><img src="/brand/quarters-mark.svg" alt="" width="14" height="14">Quarters <i>/</i> <b>Roommate</b></span>
+              <span class="ui-spacer"></span>
+            </div>
+            <div class="ui-win__body q-win1">
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Your leases</span><span></span><span>Stage</span><span>Next</span></div>
+                <ul class="q-leases">
+                  <li class="q-leases__item is-open">
+                    <div class="ui-win__row is-on"><span class="ui-avatar" data-tone="1">B</span><span class="ui-win__who">Bedford Avenue, Apt 3R</span><span class="ui-win__sub">Williamsburg · your share $800.00</span><span class="ui-win__st is-you">Moved out</span><span class="ui-win__age">Dec 19</span></div>
+                    <ol class="q-tree">
+                      <li><span>Dec 12</span><span>You disputed the bedroom 2 wall</span><b>$120.00</b></li>
+                      <li><span>Dec 10</span><span>Hall carpet, your part</span><b>$13.33</b></li>
+                      <li><span>Dec 9</span><span>Kitchen drawer, your part</span><b>$26.66</b></li>
+                      <li><span>Dec 5</span><span>Moved out, 14 days to itemize</span><b></b></li>
+                      <li><span>Jan 2</span><span>You paid your share</span><b>$800.00</b></li>
+                    </ol>
+                  </li>
+                  <li class="q-leases__item"><div class="ui-win__row"><span class="ui-avatar" data-tone="2">M</span><span class="ui-win__who">Montague Street, Apt 2</span><span class="ui-win__sub">Brooklyn Heights · your share $725.00</span><span class="ui-win__st">Collecting</span><span class="ui-win__age">Jan 15</span></div></li>
+                  <li class="q-leases__item"><div class="ui-win__row"><span class="ui-avatar" data-tone="3">H</span><span class="ui-win__who">Hancock Street, Apt 3</span><span class="ui-win__sub">Bed-Stuy · your share $650.00</span><span class="ui-win__st is-done">Closed</span><span class="ui-win__age">2025</span></div></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open">
+          <div class="ui ui-panel q-leasepage">
+            <div class="q-leasepage__head">
+              <div><p class="q-leasepage__title">Bedford Avenue, Apt 3R</p><p class="q-leasepage__sub">Williamsburg, Brooklyn · rent $2,400.00 · with Maya Chen and Sam Ortiz</p></div>
+              <span class="q-state">Moved out</span>
+            </div>
+            <dl class="q-kv">
+              <div><dt>Lease period</dt><dd>Jan 1 to Dec 5, 2026</dd></div>
+              <div><dt>Landlord</dt><dd>Dana Okafor</dd></div>
+              <div><dt>Mediator</dt><dd>Ruth Alvarez</dd></div>
+              <div><dt>Agreement</dt><dd class="q-kv__ok">Signed PDF · matches</dd></div>
+            </dl>
+            <ol class="q-timeline" aria-hidden="true">
+              <li class="is-done">Deposit paid</li><li class="is-done">Lease running</li><li class="is-now">Moved out</li><li>Closed</li>
+            </ol>
+            <div class="q-sharebar q-sharebar--lg">
+              <span class="q-sharebar__seg" style="flex: 800"><em>Maya · $800.00</em></span>
+              <span class="q-sharebar__seg is-you is-held" style="flex: 800"><em>You · $800.00</em></span>
+              <span class="q-sharebar__seg" style="flex: 800"><em>Sam · $800.00</em></span>
+            </div>
+            <p class="q-dateline"><span>Deductions close Dec 19</span><span class="q-chip q-chip--soon">5 days left</span><span class="q-dateline__sep" aria-hidden="true"></span><span>Disputes close Dec 26</span><span class="q-chip">12 days left</span></p>
+            <table class="q-statement">
+              <thead><tr><th>Deduction</th><th>Your part</th><th></th></tr></thead>
+              <tbody>
+                <tr><td>Bedroom 2, patched wall and repaint</td><td>$120.00</td><td><span class="q-chip q-chip--held">Disputed</span></td></tr>
+                <tr><td>Kitchen, replace cracked drawer front</td><td>$26.66</td><td><span class="q-fakebtn">Dispute</span></td></tr>
+                <tr><td>Hall, carpet cleaning</td><td>$13.33</td><td><span class="q-fakebtn">Dispute</span></td></tr>
+              </tbody>
+              <tfoot><tr><td>Coming back to you</td><td>$640.01</td><td></td></tr></tfoot>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="landlord" aria-labelledby="landlord-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 id="landlord-h" class="span-5">Landlords set up the lease and see each charge split before filing it</h2>
+        <p class="span-6 start-7 q-intro">Create a lease for up to 5 roommates, approve a replacement when someone leaves early, and check exactly what each roommate will pay before a deduction is filed.</p>
+      </div>
+      <div class="ui app fill" role="img" aria-label="The landlord screen: a list of leases beside a deduction form that splits an $80.00 charge across three roommates at $26.66 each">
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb"><img src="/brand/quarters-mark.svg" alt="" width="14" height="14">Quarters <i>/</i> <b>Landlord</b></span>
+              <span class="ui-spacer"></span>
+            </div>
+            <div class="ui-win__body q-win1">
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Lease</span><span>Deposit</span><span>Stage</span><span>Next</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row is-on"><span class="ui-avatar" data-tone="1">B</span><span class="ui-win__who">Bedford Avenue, Apt 3R</span><span class="ui-win__sub">3 roommates · $2,400.00</span><span class="ui-win__st is-you">Moved out</span><span class="ui-win__age">Dec 19</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="4">G</span><span class="ui-win__who">Grove Street, Apt 2</span><span class="ui-win__sub">2 roommates · $1,900.00</span><span class="ui-win__st is-you">Replacement</span><span class="ui-win__age">Dec 16</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="2">K</span><span class="ui-win__who">Kent Avenue, Apt 5C</span><span class="ui-win__sub">2 roommates · $1,500.00</span><span class="ui-win__st">Collecting</span><span class="ui-win__age">Dec 27</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="3">P</span><span class="ui-win__who">Pulaski Street, Apt 1F</span><span class="ui-win__sub">4 roommates · $3,200.00</span><span class="ui-win__st">Lease running</span><span class="ui-win__age">Aug 31</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="5">N</span><span class="ui-win__who">Nostrand Avenue, Apt 4A</span><span class="ui-win__sub">3 roommates · $2,850.00</span><span class="ui-win__st">Lease running</span><span class="ui-win__age">May 31</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="2">F</span><span class="ui-win__who">Franklin Street, Apt 2B</span><span class="ui-win__sub">5 roommates · $4,500.00</span><span class="ui-win__st">Lease running</span><span class="ui-win__age">Jul 31</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="1">U</span><span class="ui-win__who">Union Street, Apt 1</span><span class="ui-win__sub">2 roommates · $1,600.00</span><span class="ui-win__st">Disputed</span><span class="ui-win__age">Jan 9</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="3">C</span><span class="ui-win__who">Clinton Avenue, Apt 6D</span><span class="ui-win__sub">3 roommates · $2,100.00</span><span class="ui-win__st is-done">Closed</span><span class="ui-win__age">Nov 2</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open">
+          <div class="ui ui-panel q-leasepage">
+            <div class="q-leasepage__head">
+              <div><p class="q-leasepage__title">File a deduction on Bedford Avenue, Apt 3R</p><p class="q-leasepage__sub">Moved out Dec 5 · 5 days left to itemize · 2 filed so far</p></div>
+              <span class="q-state">Moved out</span>
+            </div>
+            <dl class="q-kv">
+              <div><dt>Lease period</dt><dd>Jan 1 to Dec 5, 2026</dd></div>
+              <div><dt>Mediator</dt><dd>Ruth Alvarez</dd></div>
+              <div><dt>Agreement</dt><dd class="q-kv__ok">Signed PDF · matches</dd></div>
+              <div><dt>Move-out photos</dt><dd class="q-kv__ok">24 files · match</dd></div>
+            </dl>
+            <div class="q-form">
+              <div class="q-form__row q-form__row--wide">
+                <div class="q-field"><span class="q-field__label">What it's for</span><span class="q-field__box">Kitchen, replace cracked drawer front</span></div>
+                <div class="q-field"><span class="q-field__label">Amount</span><span class="q-field__box">$80.00</span></div>
+              </div>
+              <div class="q-field"><span class="q-field__label">Charge to</span>
+                <span class="q-checks"><span><i aria-hidden="true"></i>Maya Chen</span><span><i aria-hidden="true"></i>Leo Park</span><span><i aria-hidden="true"></i>Sam Ortiz</span></span>
+              </div>
+            </div>
+            <div class="q-preview">
+              <p class="q-preview__title">Maya, Leo and Sam each pay</p>
+              <div class="q-mini__split"><span>$26.66</span><span>$26.66</span><span>$26.66</span></div>
+              <p class="q-preview__note">$79.98 charged in all. Each part is rounded down to the cent.</p>
+            </div>
+            <div class="q-actions"><span class="q-fakebtn q-fakebtn--primary">File deduction</span><span class="q-fakebtn">Save draft</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="mediator" aria-labelledby="mediator-h">
+    <div class="wrap">
+      <div class="grid">
+        <h2 id="mediator-h" class="span-5">The mediator sees only the deposit charges that were disputed</h2>
+        <p class="span-6 start-7 q-intro">Each dispute shows the charge, the roommate's reason and the photos from both sides. The mediator splits the amount within 30 days, and the two parts must add up to what is held.</p>
+      </div>
+      <div class="ui app fill" role="img" aria-label="The mediator screen: a queue of disputed charges beside one dispute of $120.00, with the move-in and move-out photos of the wall, both sides' reasons and a split of $70.00 to the roommate and $50.00 to the landlord">
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb"><img src="/brand/quarters-mark.svg" alt="" width="14" height="14">Quarters <i>/</i> <b>Mediator</b></span>
+              <span class="ui-spacer"></span>
+            </div>
+            <div class="ui-win__body q-win1">
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Disputed charge</span><span>Held</span><span>Status</span><span>Days left</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row is-on"><span class="ui-avatar" data-tone="1">B</span><span class="ui-win__who">Bedroom 2 wall</span><span class="ui-win__sub">Bedford Avenue · $120.00</span><span class="ui-win__st is-you">To decide</span><span class="ui-win__age">28</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="4">U</span><span class="ui-win__who">Oven cleaning</span><span class="ui-win__sub">Union Street · $65.00</span><span class="ui-win__st is-you">To decide</span><span class="ui-win__age">21</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="4">U</span><span class="ui-win__who">Window blind</span><span class="ui-win__sub">Union Street · $38.50</span><span class="ui-win__st is-you">To decide</span><span class="ui-win__age">21</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="2">G</span><span class="ui-win__who">Door frame, at hand-over</span><span class="ui-win__sub">Grove Street · $90.00</span><span class="ui-win__st is-you">To decide</span><span class="ui-win__age">9</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="5">C</span><span class="ui-win__who">Carpet stain</span><span class="ui-win__sub">Clinton Avenue · $150.00</span><span class="ui-win__st is-done">Split</span><span class="ui-win__age">Done</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="3">A</span><span class="ui-win__who">Bathroom tiles</span><span class="ui-win__sub">Ashland Place · $210.00</span><span class="ui-win__st is-done">Split</span><span class="ui-win__age">Done</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="1">A</span><span class="ui-win__who">Paint, hallway</span><span class="ui-win__sub">Ashland Place · $45.00</span><span class="ui-win__st is-done">Split</span><span class="ui-win__age">Done</span></li>
+                  <li class="ui-win__row"><span class="ui-avatar" data-tone="2">C</span><span class="ui-win__who">Missing keys</span><span class="ui-win__sub">Clinton Avenue · $30.00</span><span class="ui-win__st is-done">Split</span><span class="ui-win__age">Done</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open">
+          <div class="ui ui-panel q-leasepage">
+            <div class="q-leasepage__head">
+              <div><p class="q-leasepage__title">Bedroom 2, patched wall and repaint</p><p class="q-leasepage__sub">Bedford Avenue, Apt 3R · Leo Park's part · $120.00 held · decide by Jan 11, 2027</p></div>
+              <span class="q-state">To decide</span>
+            </div>
+            <dl class="q-kv">
+              <div><dt>Landlord</dt><dd>Dana Okafor</dd></div>
+              <div><dt>Roommate</dt><dd>Leo Park</dd></div>
+              <div><dt>Lease period</dt><dd>Jan 1 to Dec 5, 2026</dd></div>
+              <div><dt>Agreement</dt><dd class="q-kv__ok">Signed PDF · matches</dd></div>
+            </dl>
+            <div class="q-photos">
+              <figure class="q-photo"><img src="/img/evidence/wall-move-in.webp" alt="Bedroom 2's wall at move-in: a small old scuff, no gouge" width="1000" height="750" loading="lazy"><span class="q-photo__tag">Move-in · Jan 2</span></figure>
+              <figure class="q-photo"><img src="/img/evidence/wall-move-out.webp" alt="The same wall at move-out, with a gouge through the paint above the desk" width="1000" height="750" loading="lazy"><span class="q-photo__tag">Move-out · Dec 5</span></figure>
+            </div>
+            <div class="q-sides">
+              <div class="q-side"><p class="q-side__who">Dana Okafor, landlord</p><p>A gouge through the paint by the desk. Patch and repaint, one wall.</p><p class="q-side__ev">Photos match the lease</p></div>
+              <div class="q-side"><p class="q-side__who">Leo Park, roommate</p><p>The mark is in the move-in photos too. Only the repaint is new.</p><p class="q-side__ev">Photos match the lease</p></div>
+            </div>
+            <div class="q-form__row">
+              <div class="q-field"><span class="q-field__label">To Leo Park</span><span class="q-field__box">$70.00</span></div>
+              <div class="q-field"><span class="q-field__label">To Dana Okafor</span><span class="q-field__box">$50.00</span></div>
+            </div>
+            <p class="q-preview__note">The two parts add up to the $120.00 held.</p>
+            <div class="q-actions"><span class="q-fakebtn q-fakebtn--primary">Split $120.00</span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section ground-surface q-dots" id="chain" style="--h: 2; --hm: 2" data-moment="pinned-chapters" aria-labelledby="chain-h">
+    <div class="wrap mo-pc__grid">
+      <div class="mo-pc__text">
+        <div class="q-chain__intro">
+          <h2 id="chain-h">The deposit is held on a blockchain so the rules hold for everyone</h2>
+          <p class="q-lead">Quarters keeps every lease on Ethereum. That gives roommates and landlords four guarantees that a bank account or a group chat can't.</p>
+        </div>
+        <ol class="mo-pc__steps">
+          <li class="mo-pc__step">
+            <h3>The lease rules can't be changed after everyone signs</h3>
+            <p>The lease is a smart contract, a program that holds the money and follows its own rules. Neither the landlord, the roommates nor Quarters can change them later.</p>
+            <figure class="mo-pc__visual mo-pc__visual--lit q-phone-hide" role="img" aria-label="The rules of the Bedford Avenue lease, which can't be edited: the deposit and its three shares, the 14-day deduction deadline, the mediator's 30 days, hand-overs and the payment deadline">
+              <div class="ui ui-panel q-rules">
+                <div class="q-rules__head"><span>Bedford Avenue, Apt 3R · lease rules</span><span class="q-chip q-chip--ok">Can't be edited</span></div>
+                <dl class="q-rules__list">
+                  <div><dt>Deposit</dt><dd>$2,400.00 in 3 shares</dd></div>
+                  <div><dt>Deductions itemized</dt><dd>Within 14 days of move-out</dd></div>
+                  <div class="q-phone-hide"><dt>Disputes decided by</dt><dd>The mediator, within 30 days</dd></div>
+                  <div><dt>Handing a spot on</dt><dd>Needs the landlord's approval</dd></div>
+                  <div class="q-phone-hide"><dt>If a share isn't paid in time</dt><dd>Everyone who paid gets 100% back</dd></div>
+                </dl>
+              </div>
+            </figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>Your share of the deposit is a token that proves what is yours</h3>
+            <p>Each roommate's part is a token in their own wallet. It can't be sold or sent to anyone else, and it only moves through a hand-over the landlord approved.</p>
+            <figure class="mo-pc__visual mo-pc__visual--lit" role="img" aria-label="A wallet holding one Quarters share token worth $800.00 that can't be sent or sold">
+              <div class="ui ui-panel q-token">
+                <div class="q-token__head"><img src="/img/icons/metamask.svg" alt="" width="22" height="21"><span>Your wallet</span><span class="q-chip">Sepolia</span></div>
+                <div class="q-token__row">
+                  <img class="q-token__coin" src="/img/3d/coin.webp" alt="" width="324" height="329">
+                  <div><p class="q-token__name">Quarters share</p><p class="q-token__meta">Bedford Avenue, Apt 3R · can't be sent or sold</p></div>
+                  <p class="q-token__val">$800.00</p>
+                </div>
+              </div>
+            </figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>Every payment and charge on the lease leaves a permanent, dated record</h3>
+            <p>Payments, deductions, disputes and photo fingerprints are stored with the date they happened, and anyone on the lease can check them.</p>
+            <figure class="mo-pc__visual mo-pc__visual--lit" role="img" aria-label="The lease's public record: payments, photo fingerprints, deductions and a dispute, each with its date">
+              <div class="ui ui-panel q-record">
+                <p class="q-record__title">Bedford Avenue, Apt 3R · public record</p>
+                <ol class="q-record__list">
+                  <li><span>Jan 2</span><span>Leo Park paid their share</span><b>$800.00</b></li>
+                  <li class="q-phone-hide"><span>Jan 2</span><span>Move-in photos fingerprinted</span><code>0x0939…71b8</code></li>
+                  <li><span>Dec 5</span><span>Moved out, 14 days to itemize</span><b></b></li>
+                  <li class="q-phone-hide"><span>Dec 9</span><span>Kitchen drawer front, 3 roommates</span><b>$80.00</b></li>
+                  <li><span>Dec 12</span><span>Leo Park disputed the bedroom 2 wall</span><b>$120.00</b></li>
+                </ol>
+              </div>
+            </figure>
+          </li>
+          <li class="mo-pc__step">
+            <h3>The deposit is kept apart from everyone's own accounts</h3>
+            <p>It stays in the lease contract, not in a personal or business bank account, until the rules say who gets it.</p>
+            <figure class="mo-pc__visual mo-pc__visual--lit q-phone-hide" role="img" aria-label="Where the $2,400.00 deposit is: all of it in the lease contract, none in the landlord's bank account or with Quarters">
+              <div class="ui ui-panel q-where">
+                <p class="q-where__title">Where the $2,400.00 deposit is</p>
+                <div class="q-where__row is-held"><span><img src="/brand/quarters-mark.svg" alt="" width="18" height="18">The lease contract</span><b>$2,400.00</b></div>
+                <div class="q-where__row"><span>The landlord's bank account</span><b>$0.00</b></div>
+                <div class="q-where__row"><span>Quarters</span><b>$0.00</b></div>
+              </div>
+            </figure>
+          </li>
+        </ol>
+      </div>
+      <div class="mo-pc__visuals frame"></div>
+    </div>
+  </section>
+
+  <section class="section ground-surface" id="evidence" aria-labelledby="evidence-h">
+    <div class="wrap grid grid--top q-evidence">
+      <div class="span-5 q-evidence__text">
+        <h2 id="evidence-h">Condition photos are fingerprinted, so nobody can swap them later</h2>
+        <p class="q-lead">Upload photos room by room at move-in and move-out. Quarters keeps them private and writes one fingerprint of the set to the lease, so anyone on it can check later that nothing changed.</p>
+        <div class="q-point">
+          <h3>Your browser checks any photo set against the lease</h3>
+          <p>Drop the photos in and your browser recomputes the fingerprint, then shows whether it matches the one recorded on the lease.</p>
+        </div>
+        <div class="q-point">
+          <h3>An AI report drafts the damage for the lease, and a person decides</h3>
+          <p>It compares move-in and move-out photos, keeps normal wear apart from damage and suggests a cost range, but every charge is still filed by a person.</p>
+        </div>
+        <div class="btn-row"><a class="btn btn--primary" href="/start/">Get started</a></div>
+      </div>
+      <div class="span-6 start-7 q-evidence__ui" role="img" aria-label="A photo set checked against the fingerprint on the lease, all files matching, and an AI finding drafted as damage with a cost range">
+        <div class="ui ui-panel q-check">
+          <div class="q-check__head"><span>Move-in photos · 6 rooms · 24 files</span><span class="q-chip q-chip--ok">Matches the lease</span></div>
+          <ul class="q-files">
+            <li><span>kitchen/1.jpg</span><span class="q-ok"></span></li>
+            <li class="q-phone-hide"><span>kitchen/2.jpg</span><span class="q-ok"></span></li>
+            <li><span>bedroom-2/north-wall.jpg</span><span class="q-ok"></span></li>
+            <li class="q-phone-hide"><span>bathroom/1.jpg</span><span class="q-ok"></span></li>
+          </ul>
+          <p class="q-hash q-phone-hide"><span>On the lease</span><code>0x093992d3…5e19d2871b8</code></p>
+        </div>
+        <div class="ui ui-panel q-finding">
+          <div class="q-finding__head"><img src="/img/icons/claude.svg" alt="" width="20" height="20"><span>Draft finding · bedroom 2, north wall</span></div>
+          <p class="q-finding__body q-phone-hide">A gouge about 6 cm long through the paint, not in the move-in photo. Scuffs near the door look like normal wear.</p>
+          <div class="q-finding__foot"><span class="q-chip q-chip--held">Damage · medium confidence</span><span class="q-finding__cost">$60.00 to $110.00</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</main>
+<footer class="footer closing footer--statement" id="contact" aria-label="Footer">
+  <div class="wrap">
+    <div class="closing__cta close--word">
+      <p class="close__word" aria-hidden="true">Quarters</p>
+    </div>
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo" href="#top"><img class="q-mark" src="/brand/quarters-mark.svg" alt="" width="28" height="28">Quarters</a>
+          <p class="footer__lede">Shared leases and deposits onchain.</p>
+        </div>
+        <div class="span-2 footer__col"><h3>On this page</h3><ul><li><a href="#how">How it works</a></li><li><a href="#roommate">Screens</a></li><li><a href="#chain">Blockchain</a></li></ul></div>
+        <div class="span-2 footer__col"><h3>Start</h3><ul><li><a href="/start/">Get started</a></li><li><a href="/app/#create">Create a lease</a></li><li><a href="/questions/">Questions</a></li></ul></div>
+        <div class="span-4 footer__col"><h3>Contracts on Etherscan</h3><ul><li><a href="https://sepolia.etherscan.io/address/0x1e580C9f0CeBcEC1FE68c2f52636D2556C986162#code" rel="noopener">LeaseFactory</a></li><li><a href="https://sepolia.etherscan.io/address/0x98baAeD865B4Ca2b33B4B2D2F1bf29946514c758#code" rel="noopener">LeaseEscrow</a></li><li><a href="https://sepolia.etherscan.io/address/0x962517EB6a20b691E258c7496F8d7c83a2e5bCE7#code" rel="noopener">LeaseLens</a></li></ul></div>
+      </div>
+      <div class="q-about">
+        <p>Quarters was built as a class project for CS-GY 9223 A, Introduction to Blockchain and Distributed Ledger Technology.</p>
+        <p>It runs on Ethereum's Sepolia test network with test dollars, so no real money moves. The contracts have not been audited, and nothing on this site is legal or financial advice.</p>
+      </div>
+      <div class="footer__legal">
+        <span>&copy; 2026 Quarters</span>
+        <span class="credits">3D icons from 3dicons (CC0). Product names and logos are trademarks of their owners</span>
+      </div>
+    </div>
+  </div>
+</footer>
+<nav class="q-rail" aria-label="Sections of this page" hidden>
+  <span class="q-rail__track" aria-hidden="true"><span class="q-rail__here"></span></span>
+  <ol class="q-rail__list">
+    <li><a href="#top" aria-label="A fair way to share a deposit"><span class="q-rail__dot"></span><span class="q-rail__card" aria-hidden="true">A fair way to share a deposit</span></a></li>
+    <li><a href="#problem" aria-label="The problem with one lump sum"><span class="q-rail__dot"></span><span class="q-rail__card" aria-hidden="true">The problem with one lump sum</span></a></li>
+    <li><a href="#how" aria-label="How Quarters works"><span class="q-rail__dot"></span><span class="q-rail__card" aria-hidden="true">How Quarters works</span></a></li>
+    <li><a href="#roommate" aria-label="The roommate screen"><span class="q-rail__dot"></span><span class="q-rail__card" aria-hidden="true">The roommate screen</span></a></li>
+    <li><a href="#landlord" aria-label="The landlord screen"><span class="q-rail__dot"></span><span class="q-rail__card" aria-hidden="true">The landlord screen</span></a></li>
+    <li><a href="#mediator" aria-label="The mediator screen"><span class="q-rail__dot"></span><span class="q-rail__card" aria-hidden="true">The mediator screen</span></a></li>
+    <li><a href="#chain" aria-label="Why it runs on a blockchain"><span class="q-rail__dot"></span><span class="q-rail__card" aria-hidden="true">Why it runs on a blockchain</span></a></li>
+    <li><a href="#evidence" aria-label="Photo evidence"><span class="q-rail__dot"></span><span class="q-rail__card" aria-hidden="true">Photo evidence</span></a></li>
+  </ol>
+</nav>
+<a class="q-totop" href="#top" aria-label="Back to the top of the page"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+<nav class="actionbar" aria-label="Quick actions">
+  <a class="q-bartop" href="#top" aria-label="Back to the top of the page"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+  <a class="btn btn--primary" href="/app/?lease=0x7d420d720DD53B7388FEcFa8B7BAcD215Ff2A609">See a sample lease</a>
+</nav>
+<script type="module" src="/kit/system.js"></script>
+<script type="module" src="/kit/motion/motion.js"></script>
+<script type="module" src="/kit/layout/layout.js"></script>
+<script type="module" src="/src/home/home.ts"></script>
+</body>
+</html>

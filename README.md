@@ -36,6 +36,40 @@ Dispute demo (sprint 5, also on a throwaway chain):
 npm run demo:disputes
 ```
 
+## App (sprint 6)
+
+npm workspaces: `shared/` (ABIs, deployed addresses, evidence manifests, hashing, revert messages) and `app/` (the Quarters homepage and dashboard, Vite + React + ethers).
+
+```sh
+npm run export:abi    # after compile or a deploy: copies ABIs and deployments into shared/
+npm run test:shared   # node:test for shared/
+npm run app:dev       # http://localhost:5173/ (homepage) and /app/ (dashboard), reading Sepolia
+VITE_NETWORK=local npm run app:dev   # against npm run node + deploy:local
+npm test -w app       # Vitest for app/
+npm run app:build     # static build in app/dist
+npm run e2e           # the whole click-through suite on a fresh local stack (chain, locker, report stand-in, app); `-- --up` only starts the stack
+npm run report:test   # the AI damage report's tests (sample model response, no model calls)
+npm run report:dev    # a local stand-in for the report function on :8899 (sample responses; REPORT_LIVE=1 calls Claude)
+npm run e2e:tenant    # click-through test of the tenant flows on the local chain (setup in scripts/e2e/tenant-flow.mjs)
+npm run e2e:landlord  # the landlord, mediator and admin flows with the locker (setup in scripts/e2e/landlord-flow.mjs)
+npm run locker:dev    # the evidence locker (Cloudflare Worker, local R2 and KV) on :8787, against the local chain
+npm run locker:test   # the locker's integration test (needs the local chain)
+npm run locker:deploy # deploy the locker Worker to Cloudflare (needs `wrangler login`)
+npm run app:deploy    # build the app for Sepolia against the live locker and deploy it to Cloudflare Pages
+npm run sample:file   # rebuild the sample lease's file and agreement PDF in app/public/samples
+npm run sample:details  # one Sepolia transaction: record that file's fingerprint on lease 0
+```
+
+Pages: `/` (homepage), `/start/` (get started, as a roommate or a landlord), `/questions/`, and `/app/` (my leases, `#create` to create a lease, `?lease=0x…` for a lease, `?find=0x…` to find a lease by its lease file's fingerprint).
+
+A lease's street address, names and signed agreement stay off the chain in its lease file (`shared/src/lease-file.ts`), carried in the move-in bundle; the lease records the bundle's hash, so anyone can check a lease file they were sent.
+
+Live on Sepolia (sprint 6):
+- the app: https://quarters.pages.dev
+- the evidence locker: https://quarters-locker.lr3531.workers.dev (`/health`)
+
+Design: `PRODUCT.md`, `DESIGN.md` and `docs/design/`.
+
 ## Sepolia
 
 Deployed and verified on Etherscan on 2026-12-13 (sprint 5; addresses in `deployments/sepolia.json`). Each lease is an EIP-1167 clone of the `LeaseEscrow` implementation; Etherscan shows it as a proxy of that verified contract. `LeaseLens` holds the read-only views (`termsFor(lease, account)`, `getTenants(lease)`, `getDeductions(lease)`, `getDisputes(lease)`) for any lease. The deployer owns `LeaseFactory` and can pause new leases.
@@ -88,3 +122,41 @@ The deploy refuses to run if `deployments/sepolia.json` exists; set `REDEPLOY=1`
 - Sprint 5, disputes and admin (US-17, US-23, US-24, emergency pause): [docs/plan/sprint-5-disputes.md](docs/plan/sprint-5-disputes.md)
 - Sprint 6, dashboard, evidence locker and AI damage report (US-10, US-27 to US-29), planned: [docs/plan/sprint-6-dashboard.md](docs/plan/sprint-6-dashboard.md)
 - After the MVP: [docs/plan/backlog.md](docs/plan/backlog.md)
+
+## Citations and resources
+
+The project overview, a three-page PDF for reviewers, is in [docs/overview/quarters-overview.pdf](docs/overview/quarters-overview.pdf), and its source is [docs/overview/overview.html](docs/overview/overview.html).
+
+Law and standards:
+
+1. N.Y. General Obligations Law § 7-108, as amended by the Housing Stability and Tenant Protection Act of 2019. New York State Senate. <https://www.nysenate.gov/legislation/laws/GOB/7-108>
+2. F. Vogelsteller and V. Buterin, "ERC-20: Token Standard," Ethereum Improvement Proposal 20, 2015. <https://eips.ethereum.org/EIPS/eip-20>
+3. P. Murray, N. Welch and J. Messerman, "ERC-1167: Minimal Proxy Contract," Ethereum Improvement Proposal 1167, 2018. <https://eips.ethereum.org/EIPS/eip-1167>
+4. W. Chang et al., "ERC-4361: Sign-In with Ethereum," Ethereum Improvement Proposal 4361, 2021. <https://eips.ethereum.org/EIPS/eip-4361>
+5. F. Vogelsteller et al., "EIP-1193: Ethereum Provider JavaScript API," Ethereum Improvement Proposal 1193, 2018. <https://eips.ethereum.org/EIPS/eip-1193>
+6. National Institute of Standards and Technology, "Secure Hash Standard (SHS)," FIPS PUB 180-4, 2015. <https://doi.org/10.6028/NIST.FIPS.180-4>
+
+Tools and services:
+
+7. OpenZeppelin Contracts 5.6 (ERC20Upgradeable, SafeERC20, ReentrancyGuardTransient). <https://docs.openzeppelin.com/contracts/5.x/>
+8. Solidity 0.8.28 documentation. <https://docs.soliditylang.org/en/v0.8.28/>
+9. Ethereum Foundation, "Networks," covering the Sepolia test network. <https://ethereum.org/en/developers/docs/networks/>
+10. Etherscan, the Sepolia block explorer where the contracts are verified. <https://sepolia.etherscan.io/>
+11. MetaMask wallet. <https://metamask.io/>
+12. ethers.js v6 documentation, used by the app, the locker and the scripts. <https://docs.ethers.org/v6/>
+13. Hardhat 3, used to compile, test and deploy the contracts. <https://hardhat.org/>
+14. Cloudflare Workers, R2 and Workers KV documentation, which host the evidence locker and the app (Pages). <https://developers.cloudflare.com/>
+15. Netlify Functions documentation, which host the AI damage report. <https://docs.netlify.com/>
+16. Anthropic, Claude API documentation (model `claude-sonnet-5-5`). <https://platform.claude.com/docs>
+17. Vite 8 and React 19, used to build the web app. <https://vite.dev/>
+
+Project resources:
+
+| Resource | Location |
+| --- | --- |
+| Quarters app | <https://quarters.pages.dev> |
+| Evidence locker | <https://quarters-locker.lr3531.workers.dev> (`/health`) |
+| Deployed contracts | The [Sepolia](#sepolia) table above, with links to each verified contract on Etherscan |
+| Sprint plans, user stories and design decisions | [docs/plan/](docs/plan/) |
+| Product and design notes | [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md) and [docs/design/](docs/design/) |
+| Icons and illustrations | 3D icons from [3dicons](https://3dicons.co) (CC0), and illustrations generated with Google Gemini (listed in [docs/design/assets.md](docs/design/assets.md)) |

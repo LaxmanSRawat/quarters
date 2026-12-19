@@ -1,0 +1,20 @@
+{
+  "name": "@quarters/report",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The AI damage report (sprint 6 T8): a Netlify background function that compares move-in and move-out photos room by room with Claude",
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings=ExperimentalWarning --test test/*.test.ts",
+    "check": "tsc --noEmit -p .",
+    "dev": "node --experimental-strip-types --no-warnings=ExperimentalWarning scripts/dev-server.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.7.5",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "jimp": "^2.3.1"
+  }
+}
